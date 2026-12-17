@@ -456,10 +456,28 @@ function renderMembers() {
   
   // 1. Role Filter
   if (currentMemberFilter !== 'all') {
-    if (currentMemberFilter === 'Event Coordinator') {
-      filtered = filtered.filter(m => m.role && m.role.toLowerCase().includes('coordinator'));
+    if (currentMemberFilter === 'Secretary') {
+      filtered = filtered.filter(m => {
+        const r = String(m.role || '').toLowerCase();
+        return r.includes('secretary');
+      });
+    } else if (currentMemberFilter === 'Cultural Head') {
+      filtered = filtered.filter(m => {
+        const r = String(m.role || '').toLowerCase();
+        return r.includes('head');
+      });
+    } else if (currentMemberFilter === 'Event Coordinator') {
+      filtered = filtered.filter(m => {
+        const r = String(m.role || '').toLowerCase();
+        return r.includes('coordinator');
+      });
+    } else if (currentMemberFilter === 'Member') {
+      filtered = filtered.filter(m => {
+        const r = String(m.role || '').toLowerCase();
+        return !r.includes('coordinator') && !r.includes('secretary');
+      });
     } else {
-      filtered = filtered.filter(m => m.role === currentMemberFilter);
+      filtered = filtered.filter(m => String(m.role || '').toLowerCase() === currentMemberFilter.toLowerCase());
     }
   }
 
@@ -495,7 +513,13 @@ function renderMembers() {
     if (currentMemberSearchQuery) {
       meta.innerHTML = `<span class="search-badge">Found <strong>${filtered.length}</strong> of ${total} members matching "${sanitizeText(currentMemberSearchQuery)}"${genSuffix}</span>`;
     } else if (currentGenFilter !== 'all' || currentMemberFilter !== 'all') {
-      const roleText = currentMemberFilter !== 'all' ? ` ${sanitizeText(currentMemberFilter)}s` : ' members';
+      const roleLabels = {
+        'Secretary': 'Secretaries',
+        'Cultural Head': 'Heads',
+        'Event Coordinator': 'Coordinators',
+        'Member': 'Members'
+      };
+      const roleText = currentMemberFilter !== 'all' ? ` ${sanitizeText(roleLabels[currentMemberFilter] || currentMemberFilter)}` : ' members';
       meta.innerHTML = `<span class="search-badge">Showing <strong>${filtered.length}</strong>${roleText}${genSuffix}</span>`;
     } else {
       meta.innerHTML = `<span class="search-count">Total <strong>${total}</strong> Members</span>`;
