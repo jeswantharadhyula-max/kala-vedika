@@ -16,6 +16,7 @@ function sanitizeText(str) {
 let state = {
   founders: [],
   members: [],
+  generations: [],
   achievements: [],
   events: [],
   feedback: [],
@@ -28,7 +29,6 @@ let currentMemberFilter = 'all';
 let currentGenFilter = 'all';
 let currentMemberSearchQuery = '';
 let currentAchievementFilter = 'all';
-const MAX_MEMBER_GENERATIONS = 20;
 
 // Elements
 const navbar = document.getElementById('navbar');
@@ -65,6 +65,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   await Promise.all([
     fetchFounders(),
     fetchMembers(),
+    fetchGenerations(),
     fetchAchievements(),
     fetchEvents(),
     fetchContact()
@@ -222,6 +223,21 @@ async function fetchMembers() {
   }
 }
 
+async function fetchGenerations() {
+  try {
+    const res = await fetch(`${API}/generations?_t=${Date.now()}`, { credentials: 'include' });
+    if (res.ok) {
+      state.generations = await res.json();
+      renderGenSubButtons();
+      if (dashboardModal.classList.contains('open') && currentAdminTab === 'members') {
+        renderDashboardContent();
+      }
+    }
+  } catch (err) {
+    console.error('Error fetching generations:', err);
+  }
+}
+
 async function fetchAchievements() {
   try {
     const res = await fetch(`${API}/achievements?_t=${Date.now()}`, { credentials: 'include' });
@@ -352,6 +368,30 @@ function filterMembers(roleFilter) {
   renderMembers();
 }
 
+function parseGenOrder(genStr) {
+  const m = String(genStr || '').trim().match(/^(?:gen\s*)?(\d+)$/i);
+  return m ? parseInt(m[1], 10) : Number.MAX_SAFE_INTEGER;
+}
+
+function getAvailableGenerations() {
+  const map = new Map();
+  for (const g of (state.generations || [])) {
+    const name = String(g && g.name ? g.name : g || '').trim();
+    if (name) {
+      map.set(name, Number.isFinite(g && g.order) ? g.order : parseGenOrder(name));
+    }
+  }
+  for (const m of (state.members || [])) {
+    const name = String(m.gen || '').trim();
+    if (name && !map.has(name)) {
+      map.set(name, parseGenOrder(name));
+    }
+  }
+  return Array.from(map.entries())
+    .map(([name, order]) => ({ name, order }))
+    .sort((a, b) => (a.order !== b.order ? a.order - b.order : a.name.localeCompare(b.name)));
+}
+
 function renderGenSubButtons() {
   const members = state.members || [];
   const genCounts = {};
@@ -360,14 +400,19 @@ function renderGenSubButtons() {
     if (g) genCounts[g] = (genCounts[g] || 0) + 1;
   }
 
+  const availableGens = getAvailableGenerations();
+  if (currentGenFilter !== 'all' && !availableGens.some(g => g.name.toLowerCase() === currentGenFilter.toLowerCase())) {
+    currentGenFilter = 'all';
+  }
+
   const navGrid = document.getElementById('navGenSubButtons');
   if (navGrid) {
     let navHtml = `<button type="button" class="nav-sub-btn ${currentGenFilter === 'all' ? 'active' : ''}" data-gen="all" onclick="selectMemberGen('all', true)">All <span class="gen-count-pill">${members.length}</span></button>`;
-    for (let i = 1; i <= MAX_MEMBER_GENERATIONS; i++) {
-      const genName = `Gen ${i}`;
+    for (const g of availableGens) {
+      const genName = g.name;
       const count = genCounts[genName] || 0;
       const activeClass = currentGenFilter === genName ? 'active' : '';
-      navHtml += `<button type="button" class="nav-sub-btn ${activeClass}" data-gen="${genName}" onclick="selectMemberGen('${genName}', true)">${genName}${count > 0 ? ` <span class="gen-count-pill">${count}</span>` : ''}</button>`;
+      navHtml += `<button type="button" class="nav-sub-btn ${activeClass}" data-gen="${sanitizeText(genName)}" onclick="selectMemberGen('${sanitizeText(genName)}', true)">${sanitizeText(genName)} <span class="gen-count-pill">${count}</span></button>`;
     }
     navGrid.innerHTML = navHtml;
   }
@@ -375,11 +420,11 @@ function renderGenSubButtons() {
   const sectionFilter = document.getElementById('membersGenFilter');
   if (sectionFilter) {
     let secHtml = `<button type="button" class="gen-filter-btn ${currentGenFilter === 'all' ? 'active' : ''}" data-gen="all" onclick="selectMemberGen('all', false)">All Gens <span class="gen-count-pill">${members.length}</span></button>`;
-    for (let i = 1; i <= MAX_MEMBER_GENERATIONS; i++) {
-      const genName = `Gen ${i}`;
+    for (const g of availableGens) {
+      const genName = g.name;
       const count = genCounts[genName] || 0;
       const activeClass = currentGenFilter === genName ? 'active' : '';
-      secHtml += `<button type="button" class="gen-filter-btn ${activeClass}" data-gen="${genName}" onclick="selectMemberGen('${genName}', false)">${genName}${count > 0 ? ` <span class="gen-count-pill">${count}</span>` : ''}</button>`;
+      secHtml += `<button type="button" class="gen-filter-btn ${activeClass}" data-gen="${sanitizeText(genName)}" onclick="selectMemberGen('${sanitizeText(genName)}', false)">${sanitizeText(genName)} <span class="gen-count-pill">${count}</span></button>`;
     }
     sectionFilter.innerHTML = secHtml;
   }
@@ -869,7 +914,8 @@ function renderDashboardContent() {
   let headerHtml = `
     <div class="admin-section-header">
       <h3>Manage ${currentAdminTab.charAt(0).toUpperCase() + currentAdminTab.slice(1)}</h3>
-      <div style="display:flex; gap:0.6rem; align-items:center;">
+      <div style="display:flex; gap:0.6rem; align-items:center; flex-wrap:wrap;">
+        ${currentAdminTab === 'members' ? `<button class="btn-primary" onclick="openCreateGenModal()">+ Create Gen</button>` : ''}
         ${currentAdminTab !== 'feedback' && currentAdminTab !== 'contact' ? `<button class="btn-success" onclick="openCreateModal('${currentAdminTab}')">+ Add New</button>` : ''}
         ${currentAdminTab !== 'contact' ? `<button class="btn-danger" onclick="clearAllItems('${currentAdminTab}')">🗑️ Clear All</button>` : ''}
       </div>
@@ -879,7 +925,29 @@ function renderDashboardContent() {
   let tableHtml = '';
   
   if (currentAdminTab === 'members') {
-    tableHtml = `
+    const gens = getAvailableGenerations();
+    const genCounts = {};
+    for (const m of state.members) {
+      const g = String(m.gen || '').trim();
+      if (g) genCounts[g] = (genCounts[g] || 0) + 1;
+    }
+    const genBarHtml = `
+      <div class="admin-gens-bar">
+        <span class="admin-gens-label">Generations:</span>
+        <div class="admin-gens-list">
+          ${gens.map(g => {
+            const count = genCounts[g.name] || 0;
+            return `
+              <span class="admin-gen-chip">
+                ${sanitizeText(g.name)} (${count})
+                ${count === 0 ? `<button type="button" class="admin-gen-del" onclick="deleteGeneration('${sanitizeText(g.name)}')" title="Remove empty ${sanitizeText(g.name)}">✕</button>` : ''}
+              </span>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+    tableHtml = genBarHtml + `
       <table class="admin-table">
         <thead><tr><th>Name</th><th>Gen / Gender</th><th>Dept</th><th>Role</th><th>Actions</th></tr></thead>
         <tbody>
@@ -1063,7 +1131,7 @@ async function deleteItem(type, id) {
       closeItemModal();
       
       // Refresh data
-      if (type === 'members') { await fetchMembers(); updateStats(); }
+      if (type === 'members') { await Promise.all([fetchMembers(), fetchGenerations()]); updateStats(); }
       if (type === 'founders') { await fetchFounders(); updateStats(); }
       if (type === 'achievements') { await fetchAchievements(); updateStats(); }
       if (type === 'events') { await fetchEvents(); updateStats(); }
@@ -1103,7 +1171,7 @@ async function clearAllItems(type) {
       closeItemModal();
       
       // Refresh data
-      if (type === 'members') { await fetchMembers(); updateStats(); }
+      if (type === 'members') { await Promise.all([fetchMembers(), fetchGenerations()]); updateStats(); }
       if (type === 'founders') { await fetchFounders(); updateStats(); }
       if (type === 'achievements') { await fetchAchievements(); updateStats(); }
       if (type === 'events') { await fetchEvents(); updateStats(); }
@@ -1128,14 +1196,146 @@ async function clearAllItems(type) {
   }
 }
 
+function buildMemberGenFieldHtml(selectedGen = '') {
+  const gens = getAvailableGenerations();
+  let options = `<option value="" disabled ${!selectedGen ? 'selected' : ''}>-- Select Generation --</option>`;
+  let matched = false;
+  for (const g of gens) {
+    const sel = selectedGen === g.name ? 'selected' : '';
+    if (sel) matched = true;
+    options += `<option value="${sanitizeText(g.name)}" ${sel}>${sanitizeText(g.name)}</option>`;
+  }
+  if (selectedGen && !matched) {
+    options += `<option value="${sanitizeText(selectedGen)}" selected>${sanitizeText(selectedGen)}</option>`;
+  }
+  options += `<option value="__custom__">+ Enter New Gen (e.g. Gen 4)...</option>`;
+
+  return `
+    <div class="form-group">
+      <label>Generation</label>
+      <select name="gen" id="memberGenSelect" required onchange="toggleCustomGenInput(this)">${options}</select>
+      <div id="customGenInputWrap" style="display:none; margin-top:0.5rem;">
+        <input type="text" id="customGenInput" placeholder="Enter generation (e.g. Gen 4 or 4)">
+      </div>
+    </div>
+  `;
+}
+
+function toggleCustomGenInput(selectEl) {
+  const wrap = document.getElementById('customGenInputWrap');
+  const input = document.getElementById('customGenInput');
+  if (!wrap || !input) return;
+  const isCustom = selectEl && selectEl.value === '__custom__';
+  wrap.style.display = isCustom ? 'block' : 'none';
+  input.required = isCustom;
+  if (isCustom) input.focus();
+  else input.value = '';
+}
+
+function resolveMemberGenFormValue(form, formData) {
+  const genSelect = form.querySelector('select[name="gen"]');
+  if (genSelect && genSelect.value === '__custom__') {
+    const customInput = form.querySelector('#customGenInput');
+    const customVal = customInput ? customInput.value.trim() : '';
+    if (!customVal) return false;
+    formData.set('gen', customVal);
+  }
+  return true;
+}
+
+function openCreateGenModal() {
+  if (!state.isAdmin) return;
+  const gens = getAvailableGenerations();
+  const maxOrder = gens.reduce((max, g) => (Number.isFinite(g.order) && g.order < Number.MAX_SAFE_INTEGER ? Math.max(max, g.order) : max), 0);
+  const suggestedNext = `Gen ${Math.max(4, maxOrder + 1)}`;
+
+  const content = document.getElementById('itemModalContent');
+  content.innerHTML = `
+    <h2 class="item-modal-title">Create New Generation</h2>
+    <p style="color:var(--text-muted); font-size:0.85rem; margin-bottom:1rem;">
+      Existing generations: ${gens.map(g => sanitizeText(g.name)).join(', ') || 'None'}
+    </p>
+    <form onsubmit="handleCreateGenSubmit(event)">
+      <div class="form-group">
+        <label>Generation Name or Number (Gen 4 onwards)</label>
+        <input type="text" id="newGenNameInput" value="${sanitizeText(suggestedNext)}" placeholder="e.g. Gen 4 or 4" required>
+      </div>
+      <button type="submit" class="btn-primary btn-full">Create Generation</button>
+    </form>
+  `;
+  itemModal.classList.add('open');
+}
+
+async function handleCreateGenSubmit(e) {
+  e.preventDefault();
+  const form = e.target;
+  const btn = form.querySelector('button[type="submit"]');
+  const input = document.getElementById('newGenNameInput');
+  const name = input ? input.value.trim() : '';
+  if (!name) return;
+
+  btn.innerText = 'Creating...';
+  btn.disabled = true;
+
+  try {
+    const res = await fetch(`${API}/generations`, {
+      method: 'POST',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ name }),
+      credentials: 'include'
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      await fetchGenerations();
+      closeItemModal();
+      showToast(`${data.name || name} created and added to Members!`, 'success');
+      if (dashboardModal.classList.contains('open')) renderDashboardContent();
+    } else if (res.status === 401) {
+      localStorage.removeItem('kv_admin_token');
+      state.isAdmin = false;
+      state.adminEmail = null;
+      adminBtn.innerText = 'Admin Login';
+      dashboardModal.classList.remove('open');
+      closeItemModal();
+      renderAllPublicSections();
+      showToast('Unauthorized: Please log in as Admin first.', 'error');
+    } else {
+      showToast(data.error || 'Failed to create generation', 'error');
+    }
+  } catch (err) {
+    showToast('Network error — please try again', 'error');
+  } finally {
+    btn.innerText = 'Create Generation';
+    btn.disabled = false;
+  }
+}
+
+async function deleteGeneration(genName) {
+  if (!confirm(`Remove empty generation "${genName}"?`)) return;
+  try {
+    const res = await fetch(`${API}/generations/${encodeURIComponent(genName)}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders(),
+      credentials: 'include'
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      await fetchGenerations();
+      showToast(`${genName} removed`, 'success');
+      if (dashboardModal.classList.contains('open')) renderDashboardContent();
+    } else {
+      showToast(data.error || 'Failed to remove generation', 'error');
+    }
+  } catch (err) {
+    showToast('Network error — please try again', 'error');
+  }
+}
+
 function openCreateModal(type, prefillDate = '') {
   const content = document.getElementById('itemModalContent');
   let formHtml = '';
   
   if (type === 'members') {
-    let genOptions = '<option value="" disabled selected>-- Select Generation --</option>';
-    for(let i=1; i<=MAX_MEMBER_GENERATIONS; i++) genOptions += `<option value="Gen ${i}">Gen ${i}</option>`;
-    
     let yearOptions = '<option value="" disabled selected>-- Select Year --</option>';
     for(let i=1; i<=4; i++) yearOptions += `<option value="${i}">Year ${i}</option>`;
     
@@ -1147,7 +1347,7 @@ function openCreateModal(type, prefillDate = '') {
         <div class="form-group"><label>Department</label><input type="text" name="department" required></div>
         <div class="form-group"><label>Section</label><input type="text" name="section" required></div>
         <div class="form-group"><label>Year</label><select name="year" required>${yearOptions}</select></div>
-        <div class="form-group"><label>Generation</label><select name="gen" required>${genOptions}</select></div>
+        ${buildMemberGenFieldHtml('')}
         <div class="form-group"><label>Gender</label>
           <select name="gender" required>
             <option value="" disabled selected>-- Select Gender --</option>
@@ -1679,18 +1879,6 @@ async function openEditModal(type, id) {
   let formHtml = '';
   
   if (type === 'members') {
-    let genOptions = '<option value="" disabled>-- Select Generation --</option>';
-    let hasSelectedGen = false;
-    for (let i = 1; i <= MAX_MEMBER_GENERATIONS; i++) {
-      const g = `Gen ${i}`;
-      const sel = (item.gen === g) ? 'selected' : '';
-      if (sel) hasSelectedGen = true;
-      genOptions += `<option value="${g}" ${sel}>${g}</option>`;
-    }
-    if (item.gen && !hasSelectedGen) {
-      genOptions += `<option value="${sanitizeText(item.gen)}" selected>${sanitizeText(item.gen)}</option>`;
-    }
-    
     let yearOptions = '<option value="" disabled>-- Select Year --</option>';
     for (let i = 1; i <= 4; i++) {
       const sel = (String(item.year) === String(i)) ? 'selected' : '';
@@ -1707,7 +1895,7 @@ async function openEditModal(type, id) {
         <div class="form-group"><label>Department</label><input type="text" name="department" value="${sanitizeText(item.department || '')}" required></div>
         <div class="form-group"><label>Section</label><input type="text" name="section" value="${sanitizeText(item.section || '')}" required></div>
         <div class="form-group"><label>Year</label><select name="year" required>${yearOptions}</select></div>
-        <div class="form-group"><label>Generation</label><select name="gen" required>${genOptions}</select></div>
+        ${buildMemberGenFieldHtml(item.gen || '')}
         <div class="form-group"><label>Gender</label>
           <select name="gender" required>
             <option value="" disabled ${!itemGender ? 'selected' : ''}>-- Select Gender --</option>
@@ -1917,6 +2105,12 @@ async function handleEditSubmit(e, type, id) {
   btn.disabled = true;
   
   const formData = new FormData(form);
+  if (type === 'members' && !resolveMemberGenFormValue(form, formData)) {
+    showToast('Please enter a valid generation', 'error');
+    btn.innerText = originalText;
+    btn.disabled = false;
+    return;
+  }
   const fileInput = form.querySelector('input[type="file"][name="photo"]');
   if (currentAdjustedPhotoBlob) {
     formData.set('photo', currentAdjustedPhotoBlob, 'adjusted_photo.jpg');
@@ -1942,7 +2136,7 @@ async function handleEditSubmit(e, type, id) {
       closeItemModal();
       
       // Refresh data
-      if (type === 'members') { await fetchMembers(); updateStats(); }
+      if (type === 'members') { await Promise.all([fetchMembers(), fetchGenerations()]); updateStats(); }
       if (type === 'founders') { await fetchFounders(); updateStats(); }
       if (type === 'achievements') { await fetchAchievements(); updateStats(); }
       if (type === 'events') { await fetchEvents(); updateStats(); }
@@ -1977,6 +2171,12 @@ async function handleFormSubmit(e, type) {
   btn.disabled = true;
   
   const formData = new FormData(form);
+  if (type === 'members' && !resolveMemberGenFormValue(form, formData)) {
+    showToast('Please enter a valid generation', 'error');
+    btn.innerText = 'Save';
+    btn.disabled = false;
+    return;
+  }
   const fileInput = form.querySelector('input[type="file"][name="photo"]');
   if (currentAdjustedPhotoBlob) {
     formData.set('photo', currentAdjustedPhotoBlob, 'adjusted_photo.jpg');
@@ -2000,7 +2200,7 @@ async function handleFormSubmit(e, type) {
       closeItemModal();
       
       // Refresh data
-      if (type === 'members') { await fetchMembers(); updateStats(); }
+      if (type === 'members') { await Promise.all([fetchMembers(), fetchGenerations()]); updateStats(); }
       if (type === 'founders') { await fetchFounders(); updateStats(); }
       if (type === 'achievements') { await fetchAchievements(); updateStats(); }
       if (type === 'events') { await fetchEvents(); updateStats(); }
@@ -2148,6 +2348,10 @@ window.renderMembers = renderMembers;
 window.selectMemberGen = selectMemberGen;
 window.toggleMembersDropdown = toggleMembersDropdown;
 window.handleMembersNavClick = handleMembersNavClick;
+window.openCreateGenModal = openCreateGenModal;
+window.handleCreateGenSubmit = handleCreateGenSubmit;
+window.deleteGeneration = deleteGeneration;
+window.toggleCustomGenInput = toggleCustomGenInput;
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && document.activeElement && document.activeElement.id === 'memberSearchInput') {

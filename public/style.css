@@ -1432,6 +1432,51 @@ ul { list-style: none; }
 }
 .btn-danger:hover { background: rgba(139,0,0,0.5); }
 
+.admin-gens-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.7rem 0.95rem;
+  margin-bottom: 1rem;
+}
+.admin-gens-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--gold);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.admin-gens-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+.admin-gen-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.75rem;
+  padding: 0.25rem 0.65rem;
+  border-radius: 50px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+.admin-gen-del {
+  background: transparent;
+  border: none;
+  color: #e57373;
+  cursor: pointer;
+  font-size: 0.75rem;
+  line-height: 1;
+  padding: 0 0.1rem;
+}
+.admin-gen-del:hover { color: #ff5252; }
+
 .admin-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
 .admin-table th {
   text-align: left;

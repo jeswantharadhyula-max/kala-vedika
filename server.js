@@ -77,6 +77,7 @@ app.use('/api', (req, res, next) => {
 // Routes
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/members', require('./routes/members'));
+app.use('/api/generations', require('./routes/generations'));
 app.use('/api/founders', require('./routes/founders'));
 app.use('/api/achievements', require('./routes/achievements'));
 app.use('/api/events', require('./routes/events'));
