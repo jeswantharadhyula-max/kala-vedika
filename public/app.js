@@ -33,7 +33,8 @@ const MAX_ACHIEVEMENT_PHOTOS = 6;
 let achCardSlideIndex = {};
 let achCardTouchStartX = 0;
 let achLightboxState = { id: null, title: '', category: '', photos: [], index: 0, touchStartX: 0 };
-let achPhotoDraft = { mode: 'create', existing: [], newItems: [] };
+let achPhotoDraft = { mode: 'create', existing: [], existingMeta: [], newItems: [], quality: 0.80, maxWidth: 1200 };
+let achDraftEditTarget = null;
 
 // Elements
 const navbar = document.getElementById('navbar');
@@ -1728,7 +1729,8 @@ function openCreateModal(type, prefillDate = '') {
       </form>
     `;
   } else if (type === 'achievements') {
-    achPhotoDraft = { mode: 'create', existing: [], newItems: [] };
+    achPhotoDraft = { mode: 'create', existing: [], existingMeta: [], newItems: [], quality: 0.80, maxWidth: 1200 };
+    achDraftEditTarget = null;
     formHtml = `
       <h2 class="item-modal-title">Add New Achievement</h2>
       <form onsubmit="handleFormSubmit(event, 'achievements')">
@@ -1736,11 +1738,7 @@ function openCreateModal(type, prefillDate = '') {
         <div class="form-group"><label>Category</label><input type="text" name="category" placeholder="e.g. Dance, Music, Drama, Award" required></div>
         <div class="form-group"><label>Date (YYYY-MM-DD)</label><input type="date" name="date" required></div>
         <div class="form-group"><label>Description</label><textarea name="description" required></textarea></div>
-        <div class="form-group">
-          <label>Event Photos (Up to ${MAX_ACHIEVEMENT_PHOTOS}) <span id="achPhotoDraftCount" style="color:var(--gold); font-size:0.78rem;">0 / ${MAX_ACHIEVEMENT_PHOTOS}</span></label>
-          <input type="file" id="achMultiPhotoInput" accept="image/jpeg,image/png,image/webp,image/gif" multiple onchange="handleAchPhotosSelect(this)">
-          <div id="achPhotoDraftGrid" class="ach-draft-grid"></div>
-        </div>
+        ${buildAchPhotosFormSectionHtml(0)}
         <div class="form-group">
           <label>Event Music / Song (Optional, max 10 MB)</label>
           <input type="text" name="audio_name" placeholder="Song / Music title (optional)" style="margin-bottom:0.5rem;">
@@ -1775,72 +1773,6 @@ function openCreateModal(type, prefillDate = '') {
     renderAchPhotosDraftPreview();
   }
   itemModal.classList.add('open');
-}
-
-function handleAchPhotosSelect(input) {
-  if (!input || !input.files || input.files.length === 0) return;
-  const totalNow = achPhotoDraft.existing.length + achPhotoDraft.newItems.length;
-  const remaining = MAX_ACHIEVEMENT_PHOTOS - totalNow;
-  if (remaining <= 0) {
-    showToast(`Maximum ${MAX_ACHIEVEMENT_PHOTOS} photos allowed per achievement`, 'error');
-    input.value = '';
-    return;
-  }
-
-  const chosen = Array.from(input.files);
-  if (chosen.length > remaining) {
-    showToast(`Only ${remaining} more photo(s) can be added (max ${MAX_ACHIEVEMENT_PHOTOS})`, 'error');
-  }
-
-  chosen.slice(0, remaining).forEach(file => {
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      achPhotoDraft.newItems.push({ file, previewUrl: ev.target.result });
-      renderAchPhotosDraftPreview();
-    };
-    reader.readAsDataURL(file);
-  });
-  input.value = '';
-}
-
-function removeAchDraftPhoto(kind, index) {
-  if (kind === 'existing') {
-    achPhotoDraft.existing.splice(index, 1);
-  } else {
-    achPhotoDraft.newItems.splice(index, 1);
-  }
-  renderAchPhotosDraftPreview();
-}
-
-function renderAchPhotosDraftPreview() {
-  const grid = document.getElementById('achPhotoDraftGrid');
-  const countEl = document.getElementById('achPhotoDraftCount');
-  const total = achPhotoDraft.existing.length + achPhotoDraft.newItems.length;
-  if (countEl) countEl.innerText = `${total} / ${MAX_ACHIEVEMENT_PHOTOS}`;
-  if (!grid) return;
-
-  if (total === 0) {
-    grid.innerHTML = `<div style="grid-column:1 / -1; color:var(--text-muted); font-size:0.8rem; padding:0.5rem 0;">No photos selected yet. You can upload up to ${MAX_ACHIEVEMENT_PHOTOS} event photos.</div>`;
-    return;
-  }
-
-  const existingHtml = achPhotoDraft.existing.map((src, i) => `
-    <div class="ach-draft-item">
-      <img src="${sanitizeText(src)}" alt="Saved photo ${i + 1}">
-      <button type="button" class="ach-draft-remove" onclick="removeAchDraftPhoto('existing', ${i})" title="Remove photo">✕</button>
-      <span class="ach-draft-badge">Saved</span>
-    </div>
-  `).join('');
-
-  const newHtml = achPhotoDraft.newItems.map((item, i) => `
-    <div class="ach-draft-item">
-      <img src="${sanitizeText(item.previewUrl)}" alt="New photo ${i + 1}">
-      <button type="button" class="ach-draft-remove" onclick="removeAchDraftPhoto('new', ${i})" title="Remove photo">✕</button>
-      <span class="ach-draft-badge new">New</span>
-    </div>
-  `).join('');
-
-  grid.innerHTML = existingHtml + newHtml;
 }
 
 /* --- CLIENT IMAGE COMPRESSION --- */
@@ -1901,6 +1833,7 @@ let photoAdjustState = {
   dragStartX: 0,
   dragStartY: 0,
   aspectRatio: 1,
+  quality: 0.85,
   targetPreviewId: null,
   type: 'members',
   listenersAttached: false
@@ -1917,18 +1850,27 @@ function openPhotoAdjustModal() {
 function closePhotoAdjustModal(e) {
   const modal = document.getElementById('photoAdjustModal');
   if (e && e.target !== modal && !e.target.classList.contains('modal-close')) return;
+  achDraftEditTarget = null;
   if (modal) {
     modal.classList.remove('open');
     modal.style.display = 'none';
   }
 }
 
-function triggerPhotoAdjust(src, type = 'members', targetPreviewId = '') {
+function onAdjustCompressInput(val) {
+  const pct = Math.min(95, Math.max(35, parseInt(val, 10) || 80));
+  photoAdjustState.quality = pct / 100;
+  const label = document.getElementById('photoCompressValue');
+  if (label) label.innerText = `${pct}% Quality`;
+}
+
+function triggerPhotoAdjust(src, type = 'members', targetPreviewId = '', achTarget = null) {
   if (!src) {
     showToast('Please select a photo first to adjust', 'error');
     return;
   }
   
+  achDraftEditTarget = achTarget;
   photoAdjustState.type = type;
   photoAdjustState.targetPreviewId = targetPreviewId;
   photoAdjustState.rotation = 0;
@@ -1937,11 +1879,19 @@ function triggerPhotoAdjust(src, type = 'members', targetPreviewId = '') {
   let defaultRatio = 1;
   if (type === 'founders') defaultRatio = 1.27;
   else if (type === 'events' || type === 'achievements') defaultRatio = 1.77;
+
+  const defaultQuality = type === 'achievements' ? (achPhotoDraft.quality || 0.80) : 0.90;
+  photoAdjustState.quality = defaultQuality;
+  const compressSlider = document.getElementById('photoCompressSlider');
+  const compressLabel = document.getElementById('photoCompressValue');
+  const pct = Math.round(defaultQuality * 100);
+  if (compressSlider) compressSlider.value = pct;
+  if (compressLabel) compressLabel.innerText = `${pct}% Quality`;
   
   // Update ratio buttons UI
   document.querySelectorAll('.adjust-ratio-bar .ratio-btn').forEach(btn => {
     const r = parseFloat(btn.getAttribute('data-ratio'));
-    btn.classList.toggle('active', Math.abs(r - defaultRatio) < 0.05);
+    btn.classList.toggle('active', !Number.isNaN(r) && Math.abs(r - defaultRatio) < 0.05);
   });
   
   photoAdjustState.aspectRatio = defaultRatio;
@@ -1991,7 +1941,14 @@ function triggerPhotoAdjust(src, type = 'members', targetPreviewId = '') {
 }
 
 function setAdjustAspectRatio(ratio, btn) {
-  photoAdjustState.aspectRatio = ratio;
+  if (ratio === 'free' && photoAdjustState.img) {
+    const isRotated90 = photoAdjustState.rotation % 180 !== 0;
+    const w = isRotated90 ? photoAdjustState.img.height : photoAdjustState.img.width;
+    const h = isRotated90 ? photoAdjustState.img.width : photoAdjustState.img.height;
+    photoAdjustState.aspectRatio = Math.max(0.4, Math.min(2.4, w / Math.max(1, h)));
+  } else {
+    photoAdjustState.aspectRatio = parseFloat(ratio) || 1;
+  }
   document.querySelectorAll('.adjust-ratio-bar .ratio-btn').forEach(b => b.classList.remove('active'));
   if (btn) btn.classList.add('active');
   updateCanvasDimensions();
@@ -2196,7 +2153,7 @@ function applyPhotoAdjustment() {
   if (!img || !displayCanvas) return;
   
   const exportCanvas = document.createElement('canvas');
-  const baseWidth = 800;
+  const baseWidth = photoAdjustState.type === 'achievements' ? (achPhotoDraft.maxWidth || 1000) : 800;
   exportCanvas.width = baseWidth;
   exportCanvas.height = Math.round(baseWidth / photoAdjustState.aspectRatio);
   
@@ -2215,14 +2172,42 @@ function applyPhotoAdjustment() {
   ctx.drawImage(img, -img.width / 2, -img.height / 2);
   ctx.restore();
   
+  const exportQuality = photoAdjustState.quality || 0.85;
   exportCanvas.toBlob((blob) => {
     if (!blob) {
       showToast('Failed to export adjusted image', 'error');
       return;
     }
+
+    const dataUrl = exportCanvas.toDataURL('image/jpeg', exportQuality);
+    const sizeKB = Math.max(1, Math.round(blob.size / 1024));
+
+    if (achDraftEditTarget) {
+      const { kind, index } = achDraftEditTarget;
+      if (kind === 'existing' && index >= 0 && index < achPhotoDraft.existing.length) {
+        achPhotoDraft.existing[index] = dataUrl;
+        achPhotoDraft.existingMeta[index] = { edited: true, sizeKB };
+      } else if (kind === 'new' && index >= 0 && index < achPhotoDraft.newItems.length) {
+        const prev = achPhotoDraft.newItems[index];
+        const editedFile = new File([blob], `achievement_edited_${index + 1}.jpg`, { type: 'image/jpeg' });
+        achPhotoDraft.newItems[index] = {
+          file: editedFile,
+          previewUrl: dataUrl,
+          compressed: true,
+          edited: true,
+          sizeKB,
+          originalSizeKB: prev.originalSizeKB || sizeKB
+        };
+      }
+      achDraftEditTarget = null;
+      renderAchPhotosDraftPreview();
+      closePhotoAdjustModal();
+      showToast(`Photo cropped & compressed (${sizeKB} KB)!`, 'success');
+      return;
+    }
     
     currentAdjustedPhotoBlob = blob;
-    currentAdjustedDataUrl = exportCanvas.toDataURL('image/jpeg', 0.92);
+    currentAdjustedDataUrl = dataUrl;
     
     // Update preview in the form
     const targetId = photoAdjustState.targetPreviewId;
@@ -2234,7 +2219,7 @@ function applyPhotoAdjustment() {
             <img src="${currentAdjustedDataUrl}" style="width: 54px; height: 54px; object-fit: cover; border-radius: 6px; border: 1px solid var(--gold);" alt="Adjusted Preview">
             <div>
               <div style="font-size: 0.82rem; color: var(--gold); font-weight: 600;">✓ Photo adjusted &amp; framed!</div>
-              <div style="font-size: 0.72rem; color: var(--text-muted);">Ready to save with changes</div>
+              <div style="font-size: 0.72rem; color: var(--text-muted);">Compressed to ${sizeKB} KB • Ready to save</div>
             </div>
           </div>
           <button type="button" class="btn-icon btn-edit" onclick="triggerPhotoAdjust(currentAdjustedDataUrl, '${photoAdjustState.type}', '${targetId}')">
@@ -2250,7 +2235,7 @@ function applyPhotoAdjustment() {
     
     closePhotoAdjustModal();
     showToast('Photo adjusted! Click Save Changes to save.', 'success');
-  }, 'image/jpeg', 0.92);
+  }, 'image/jpeg', exportQuality);
 }
 
 async function openEditModal(type, id) {
@@ -2390,7 +2375,15 @@ async function openEditModal(type, id) {
     `;
   } else if (type === 'achievements') {
     const existingPhotos = getAchievementPhotos(item);
-    achPhotoDraft = { mode: 'edit', existing: [...existingPhotos], newItems: [] };
+    achPhotoDraft = {
+      mode: 'edit',
+      existing: [...existingPhotos],
+      existingMeta: existingPhotos.map(() => ({ edited: false, sizeKB: null })),
+      newItems: [],
+      quality: 0.80,
+      maxWidth: 1200
+    };
+    achDraftEditTarget = null;
     formHtml = `
       <h2 class="item-modal-title">Edit Achievement</h2>
       <form onsubmit="handleEditSubmit(event, 'achievements', '${item._id}')">
@@ -2398,11 +2391,7 @@ async function openEditModal(type, id) {
         <div class="form-group"><label>Category</label><input type="text" name="category" value="${sanitizeText(item.category || '')}" placeholder="e.g. Dance, Music, Drama, Award" required></div>
         <div class="form-group"><label>Date (YYYY-MM-DD)</label><input type="date" name="date" value="${sanitizeText(item.date || '')}" required></div>
         <div class="form-group"><label>Description</label><textarea name="description" required>${sanitizeText(item.description || '')}</textarea></div>
-        <div class="form-group">
-          <label>Event Photos (Up to ${MAX_ACHIEVEMENT_PHOTOS}) <span id="achPhotoDraftCount" style="color:var(--gold); font-size:0.78rem;">${existingPhotos.length} / ${MAX_ACHIEVEMENT_PHOTOS}</span></label>
-          <input type="file" id="achMultiPhotoInput" accept="image/jpeg,image/png,image/webp,image/gif" multiple onchange="handleAchPhotosSelect(this)">
-          <div id="achPhotoDraftGrid" class="ach-draft-grid"></div>
-        </div>
+        ${buildAchPhotosFormSectionHtml(existingPhotos.length)}
         <div class="form-group">
           <label>Event Music / Song (Optional, max 10 MB)</label>
           <input type="text" name="audio_name" value="${sanitizeText(item.audio_name || '')}" placeholder="Song / Music title (optional)" style="margin-bottom:0.5rem;">
@@ -2467,6 +2456,110 @@ async function openEditModal(type, id) {
   itemModal.classList.add('open');
 }
 
+function buildAchPhotosFormSectionHtml(initialCount = 0) {
+  return `
+    <div class="form-group">
+      <label>Event Photos (Up to ${MAX_ACHIEVEMENT_PHOTOS}) <span id="achPhotoDraftCount" style="color:var(--gold); font-size:0.78rem;">${initialCount} / ${MAX_ACHIEVEMENT_PHOTOS}</span></label>
+      <input type="file" id="achMultiPhotoInput" accept="image/jpeg,image/png,image/webp,image/gif" multiple onchange="handleAchPhotosSelect(this)">
+      <div class="ach-compress-bar">
+        <select id="achCompressPreset" onchange="onAchCompressPresetChange(this.value)" title="Compression quality before posting">
+          <option value="0.90|1600">High Quality (90% • 1600px)</option>
+          <option value="0.80|1200" selected>Balanced Compress (80% • 1200px)</option>
+          <option value="0.60|900">Compact Compress (60% • 900px)</option>
+          <option value="0.45|720">Max Compression (45% • 720px)</option>
+        </select>
+        <button type="button" class="btn-icon btn-edit" onclick="compressAllAchDraftPhotos()" title="Compress all photos now and preview sizes">🗜️ Compress All</button>
+      </div>
+      <div id="achPhotoDraftGrid" class="ach-draft-grid"></div>
+    </div>
+  `;
+}
+
+function onAchCompressPresetChange(val) {
+  const [qStr, wStr] = String(val || '0.80|1200').split('|');
+  achPhotoDraft.quality = parseFloat(qStr) || 0.80;
+  achPhotoDraft.maxWidth = parseInt(wStr, 10) || 1200;
+}
+
+function compressImageUrl(src, maxWidth = 1200, quality = 0.80) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      let width = img.width;
+      let height = img.height;
+      if (width > maxWidth || height > maxWidth) {
+        if (width >= height) {
+          height = Math.round((height * maxWidth) / width);
+          width = maxWidth;
+        } else {
+          width = Math.round((width * maxWidth) / height);
+          height = maxWidth;
+        }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#111';
+      ctx.fillRect(0, 0, width, height);
+      ctx.drawImage(img, 0, 0, width, height);
+      canvas.toBlob((blob) => {
+        if (!blob) {
+          resolve(null);
+          return;
+        }
+        const dataUrl = canvas.toDataURL('image/jpeg', quality);
+        resolve({ blob, dataUrl, sizeKB: Math.max(1, Math.round(blob.size / 1024)) });
+      }, 'image/jpeg', quality);
+    };
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+async function compressAllAchDraftPhotos() {
+  const total = achPhotoDraft.existing.length + achPhotoDraft.newItems.length;
+  if (total === 0) {
+    showToast('Add at least one photo first to compress', 'error');
+    return;
+  }
+  const quality = achPhotoDraft.quality || 0.80;
+  const maxWidth = achPhotoDraft.maxWidth || 1200;
+
+  for (let i = 0; i < achPhotoDraft.existing.length; i++) {
+    const res = await compressImageUrl(achPhotoDraft.existing[i], maxWidth, quality);
+    if (res) {
+      achPhotoDraft.existing[i] = res.dataUrl;
+      achPhotoDraft.existingMeta[i] = { edited: true, compressed: true, sizeKB: res.sizeKB };
+    }
+  }
+  for (let i = 0; i < achPhotoDraft.newItems.length; i++) {
+    const item = achPhotoDraft.newItems[i];
+    const res = await compressImageUrl(item.previewUrl, maxWidth, quality);
+    if (res) {
+      const compFile = new File([res.blob], `achievement_${i + 1}.jpg`, { type: 'image/jpeg' });
+      achPhotoDraft.newItems[i] = {
+        file: compFile,
+        previewUrl: res.dataUrl,
+        compressed: true,
+        edited: item.edited || false,
+        sizeKB: res.sizeKB,
+        originalSizeKB: item.originalSizeKB || res.sizeKB
+      };
+    }
+  }
+  renderAchPhotosDraftPreview();
+  showToast(`Compressed ${total} photo(s) at ${Math.round(quality * 100)}% quality!`, 'success');
+}
+
+function editAchDraftPhoto(kind, index) {
+  const src = kind === 'existing'
+    ? achPhotoDraft.existing[index]
+    : (achPhotoDraft.newItems[index] ? achPhotoDraft.newItems[index].previewUrl : '');
+  if (!src) return;
+  triggerPhotoAdjust(src, 'achievements', '', { kind, index });
+}
+
 function handleAchPhotosSelect(input) {
   if (!input || !input.files || input.files.length === 0) return;
   const totalNow = achPhotoDraft.existing.length + achPhotoDraft.newItems.length;
@@ -2483,9 +2576,17 @@ function handleAchPhotosSelect(input) {
   }
 
   chosen.slice(0, remaining).forEach(file => {
+    const originalSizeKB = Math.max(1, Math.round(file.size / 1024));
     const reader = new FileReader();
     reader.onload = (ev) => {
-      achPhotoDraft.newItems.push({ file, previewUrl: ev.target.result });
+      achPhotoDraft.newItems.push({
+        file,
+        previewUrl: ev.target.result,
+        compressed: false,
+        edited: false,
+        sizeKB: originalSizeKB,
+        originalSizeKB
+      });
       renderAchPhotosDraftPreview();
     };
     reader.readAsDataURL(file);
@@ -2496,6 +2597,7 @@ function handleAchPhotosSelect(input) {
 function removeAchDraftPhoto(kind, index) {
   if (kind === 'existing') {
     achPhotoDraft.existing.splice(index, 1);
+    achPhotoDraft.existingMeta.splice(index, 1);
   } else {
     achPhotoDraft.newItems.splice(index, 1);
   }
@@ -2510,25 +2612,34 @@ function renderAchPhotosDraftPreview() {
   if (!grid) return;
 
   if (total === 0) {
-    grid.innerHTML = `<div style="grid-column:1 / -1; color:var(--text-muted); font-size:0.8rem; padding:0.5rem 0;">No photos selected yet. You can upload up to ${MAX_ACHIEVEMENT_PHOTOS} event photos.</div>`;
+    grid.innerHTML = `<div style="grid-column:1 / -1; color:var(--text-muted); font-size:0.8rem; padding:0.5rem 0;">No photos selected yet. You can upload, crop &amp; compress up to ${MAX_ACHIEVEMENT_PHOTOS} event photos.</div>`;
     return;
   }
 
-  const existingHtml = achPhotoDraft.existing.map((src, i) => `
-    <div class="ach-draft-item">
-      <img src="${sanitizeText(src)}" alt="Saved photo ${i + 1}">
-      <button type="button" class="ach-draft-remove" onclick="removeAchDraftPhoto('existing', ${i})" title="Remove photo">✕</button>
-      <span class="ach-draft-badge">Saved</span>
-    </div>
-  `).join('');
+  const existingHtml = achPhotoDraft.existing.map((src, i) => {
+    const meta = achPhotoDraft.existingMeta[i] || {};
+    const badgeLabel = meta.sizeKB ? `${meta.sizeKB} KB` : 'Saved';
+    return `
+      <div class="ach-draft-item">
+        <img src="${sanitizeText(src)}" alt="Saved photo ${i + 1}">
+        <button type="button" class="ach-draft-remove" onclick="removeAchDraftPhoto('existing', ${i})" title="Remove photo">✕</button>
+        <button type="button" class="ach-draft-edit" onclick="editAchDraftPhoto('existing', ${i})" title="Crop, Edit & Compress">✂️ Edit</button>
+        <span class="ach-draft-badge ${meta.edited ? 'new' : ''}">${sanitizeText(badgeLabel)}</span>
+      </div>
+    `;
+  }).join('');
 
-  const newHtml = achPhotoDraft.newItems.map((item, i) => `
-    <div class="ach-draft-item">
-      <img src="${sanitizeText(item.previewUrl)}" alt="New photo ${i + 1}">
-      <button type="button" class="ach-draft-remove" onclick="removeAchDraftPhoto('new', ${i})" title="Remove photo">✕</button>
-      <span class="ach-draft-badge new">New</span>
-    </div>
-  `).join('');
+  const newHtml = achPhotoDraft.newItems.map((item, i) => {
+    const badgeLabel = item.compressed ? `${item.sizeKB} KB` : `New (${item.sizeKB || '?'} KB)`;
+    return `
+      <div class="ach-draft-item">
+        <img src="${sanitizeText(item.previewUrl)}" alt="New photo ${i + 1}">
+        <button type="button" class="ach-draft-remove" onclick="removeAchDraftPhoto('new', ${i})" title="Remove photo">✕</button>
+        <button type="button" class="ach-draft-edit" onclick="editAchDraftPhoto('new', ${i})" title="Crop, Edit & Compress">✂️ Edit</button>
+        <span class="ach-draft-badge new">${sanitizeText(badgeLabel)}</span>
+      </div>
+    `;
+  }).join('');
 
   grid.innerHTML = existingHtml + newHtml;
 }
@@ -2593,9 +2704,12 @@ async function handleEditSubmit(e, type, id) {
   }
   if (type === 'achievements') {
     formData.set('existing_photos', JSON.stringify(achPhotoDraft.existing));
+    const maxW = achPhotoDraft.maxWidth || 1200;
+    const qual = achPhotoDraft.quality || 0.80;
     for (let i = 0; i < achPhotoDraft.newItems.length; i++) {
-      const compressedBlob = await compressImageFile(achPhotoDraft.newItems[i].file);
-      formData.append('photos', compressedBlob, `achievement_${i + 1}.jpg`);
+      const item = achPhotoDraft.newItems[i];
+      const blobToSend = item.compressed ? item.file : await compressImageFile(item.file, maxW, maxW, qual);
+      formData.append('photos', blobToSend, `achievement_${i + 1}.jpg`);
     }
   } else {
     const fileInput = form.querySelector('input[type="file"][name="photo"]');
@@ -2666,9 +2780,12 @@ async function handleFormSubmit(e, type) {
     return;
   }
   if (type === 'achievements') {
+    const maxW = achPhotoDraft.maxWidth || 1200;
+    const qual = achPhotoDraft.quality || 0.80;
     for (let i = 0; i < achPhotoDraft.newItems.length; i++) {
-      const compressedBlob = await compressImageFile(achPhotoDraft.newItems[i].file);
-      formData.append('photos', compressedBlob, `achievement_${i + 1}.jpg`);
+      const item = achPhotoDraft.newItems[i];
+      const blobToSend = item.compressed ? item.file : await compressImageFile(item.file, maxW, maxW, qual);
+      formData.append('photos', blobToSend, `achievement_${i + 1}.jpg`);
     }
   } else {
     const fileInput = form.querySelector('input[type="file"][name="photo"]');
@@ -2865,6 +2982,10 @@ window.removeAchDraftPhoto = removeAchDraftPhoto;
 window.handleAchAudioPlay = handleAchAudioPlay;
 window.previewSelectedAudio = previewSelectedAudio;
 window.handleRemoveAudioToggle = handleRemoveAudioToggle;
+window.onAdjustCompressInput = onAdjustCompressInput;
+window.onAchCompressPresetChange = onAchCompressPresetChange;
+window.compressAllAchDraftPhotos = compressAllAchDraftPhotos;
+window.editAchDraftPhoto = editAchDraftPhoto;
 
 document.addEventListener('keydown', (e) => {
   const lightbox = document.getElementById('achievementLightboxModal');

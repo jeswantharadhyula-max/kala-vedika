@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=Inter:wght@300;400;500;600&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=2026.11" />
+  <link rel="stylesheet" href="style.css?v=2026.12" />
 </head>
 <body>
   <audio id="bgMusic" loop>
@@ -431,10 +431,11 @@
 
       <!-- Aspect Ratio Switcher -->
       <div class="adjust-ratio-bar">
-        <span class="ratio-label">Frame:</span>
+        <span class="ratio-label">Crop:</span>
         <button type="button" class="ratio-btn" id="ratioBtn-1" data-ratio="1" onclick="setAdjustAspectRatio(1, this)">1:1 Square</button>
         <button type="button" class="ratio-btn" id="ratioBtn-1.27" data-ratio="1.27" onclick="setAdjustAspectRatio(1.27, this)">4:3 Card</button>
         <button type="button" class="ratio-btn" id="ratioBtn-1.77" data-ratio="1.77" onclick="setAdjustAspectRatio(1.77, this)">16:9 Banner</button>
+        <button type="button" class="ratio-btn" id="ratioBtn-free" data-ratio="free" onclick="setAdjustAspectRatio('free', this)">Original</button>
       </div>
 
       <!-- Canvas Viewport Container -->
@@ -450,6 +451,11 @@
           <button type="button" class="adjust-zoom-btn" onclick="stepAdjustZoom(-0.15)">−</button>
           <input type="range" id="photoZoomSlider" min="0.5" max="3" step="0.05" value="1" oninput="onAdjustZoomInput(this.value)">
           <button type="button" class="adjust-zoom-btn" onclick="stepAdjustZoom(0.15)">+</button>
+        </div>
+        <div class="adjust-zoom-row">
+          <label>Compress</label>
+          <input type="range" id="photoCompressSlider" min="35" max="95" step="5" value="80" oninput="onAdjustCompressInput(this.value)">
+          <span id="photoCompressValue" style="font-size:0.75rem; color:var(--gold); min-width:78px; text-align:right;">80% Quality</span>
         </div>
 
         <div class="adjust-quick-actions">
@@ -516,6 +522,6 @@
   <!-- TOAST -->
   <div class="toast" id="toast"></div>
 
-  <script src="app.js?v=2026.20"></script>
+  <script src="app.js?v=2026.21"></script>
 </body>
 </html>

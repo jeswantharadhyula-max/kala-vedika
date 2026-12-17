@@ -1247,6 +1247,36 @@ ul { list-style: none; }
   background: var(--gold);
   color: #1a0a00;
 }
+.ach-draft-edit {
+  position: absolute;
+  bottom: 4px;
+  right: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 5px;
+  background: rgba(15, 10, 24, 0.88);
+  color: var(--gold);
+  font-size: 0.65rem;
+  font-weight: 600;
+  padding: 0.14rem 0.4rem;
+  cursor: pointer;
+  transition: all var(--transition);
+}
+.ach-draft-edit:hover {
+  background: var(--gold);
+  color: #1a0a00;
+  border-color: transparent;
+}
+.ach-compress-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-top: 0.5rem;
+}
+.ach-compress-bar select {
+  flex: 1;
+  min-width: 190px;
+}
 
 /* Full-Size Achievement Photo Lightbox */
 .lightbox-overlay {
