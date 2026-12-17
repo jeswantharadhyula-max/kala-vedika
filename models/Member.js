@@ -5,6 +5,7 @@ const memberSchema = new mongoose.Schema({
   department: { type: String, required: true },
   section: { type: String, required: true },
   gen: { type: String, required: true },
+  gender: { type: String, enum: ['Male', 'Female', ''], default: '' },
   year: { type: String, default: '' },
   role: { type: String, default: 'Member' },
   bio: { type: String, default: '' },

@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=Inter:wght@300;400;500;600&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=2026.7" />
+  <link rel="stylesheet" href="style.css?v=2026.8" />
 </head>
 <body>
   <audio id="bgMusic" loop>
@@ -27,7 +27,16 @@
       <li><a href="#home" class="nav-link active" data-section="home">Home</a></li>
       <li><a href="#about" class="nav-link" data-section="about">About</a></li>
       <li><a href="#founders" class="nav-link" data-section="founders">Founders</a></li>
-      <li><a href="#members" class="nav-link" data-section="members">Members</a></li>
+      <li class="nav-item-dropdown" id="membersNavDropdown">
+        <div class="nav-dropdown-trigger">
+          <a href="#members" class="nav-link" data-section="members" onclick="handleMembersNavClick(event)">Members</a>
+          <button type="button" class="nav-dropdown-toggle" id="membersDropdownToggle" onclick="toggleMembersDropdown(event)" aria-label="Toggle Generation Sub-menu" aria-expanded="false">▾</button>
+        </div>
+        <div class="nav-dropdown-menu" id="membersGenDropdownMenu" role="menu">
+          <div class="nav-dropdown-header">Members by Generation</div>
+          <div class="nav-dropdown-grid" id="navGenSubButtons"></div>
+        </div>
+      </li>
       <li><a href="#achievements" class="nav-link" data-section="achievements">Achievements</a></li>
       <li><a href="#events" class="nav-link" data-section="events">Calendar</a></li>
       <li><a href="#contact" class="nav-link" data-section="contact">Feedback</a></li>
@@ -67,6 +76,10 @@
       </div>
       <div class="hero-stats">
         <div class="stat"><span class="stat-num" id="statMembers">0</span><span class="stat-label">Members</span></div>
+        <div class="stat-divider"></div>
+        <div class="stat"><span class="stat-num" id="statMales">0</span><span class="stat-label">Males</span></div>
+        <div class="stat-divider"></div>
+        <div class="stat"><span class="stat-num" id="statFemales">0</span><span class="stat-label">Females</span></div>
         <div class="stat-divider"></div>
         <div class="stat"><span class="stat-num" id="statFounders">0</span><span class="stat-label">Founders</span></div>
         <div class="stat-divider"></div>
@@ -186,6 +199,8 @@
         </div>
         <div class="members-search-meta" id="membersSearchMeta"></div>
       </div>
+
+      <div class="members-gen-filter" id="membersGenFilter" aria-label="Filter members by generation"></div>
 
       <div class="members-filter" id="membersFilter">
         <button class="filter-btn active" onclick="filterMembers('all')">All</button>
@@ -473,6 +488,6 @@
   <!-- TOAST -->
   <div class="toast" id="toast"></div>
 
-  <script src="app.js?v=2026.15"></script>
+  <script src="app.js?v=2026.16"></script>
 </body>
 </html>

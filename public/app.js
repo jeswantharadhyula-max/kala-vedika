@@ -25,8 +25,10 @@ let state = {
 };
 
 let currentMemberFilter = 'all';
+let currentGenFilter = 'all';
 let currentMemberSearchQuery = '';
 let currentAchievementFilter = 'all';
+const MAX_MEMBER_GENERATIONS = 20;
 
 // Elements
 const navbar = document.getElementById('navbar');
@@ -55,6 +57,7 @@ function getAuthHeaders(additionalHeaders = {}) {
 /* --- INIT --- */
 document.addEventListener('DOMContentLoaded', async () => {
   initTheme();
+  renderGenSubButtons();
   setupScrollEffects();
   setupIntersectionObservers();
   await checkAuthStatus();
@@ -115,10 +118,56 @@ function scrollToSection(selector) {
 window.scrollToSection = scrollToSection;
 
 document.querySelectorAll('.nav-link').forEach(link => {
+  if (link.closest('#membersNavDropdown')) return;
   link.addEventListener('click', (e) => {
     e.preventDefault();
+    closeMembersDropdown();
     scrollToSection(link.getAttribute('href'));
   });
+});
+
+function toggleMembersDropdown(e) {
+  if (e) {
+    e.preventDefault();
+    e.stopPropagation();
+  }
+  const dropdown = document.getElementById('membersNavDropdown');
+  const toggleBtn = document.getElementById('membersDropdownToggle');
+  if (!dropdown) return;
+  const isOpen = dropdown.classList.toggle('dropdown-open');
+  if (toggleBtn) toggleBtn.setAttribute('aria-expanded', String(isOpen));
+}
+
+function closeMembersDropdown() {
+  const dropdown = document.getElementById('membersNavDropdown');
+  const toggleBtn = document.getElementById('membersDropdownToggle');
+  if (dropdown) dropdown.classList.remove('dropdown-open');
+  if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'false');
+}
+
+function handleMembersNavClick(e) {
+  if (e) e.preventDefault();
+  const dropdown = document.getElementById('membersNavDropdown');
+  const toggleBtn = document.getElementById('membersDropdownToggle');
+  if (window.innerWidth <= 768) {
+    if (dropdown) {
+      const isOpen = dropdown.classList.toggle('dropdown-open');
+      if (toggleBtn) toggleBtn.setAttribute('aria-expanded', String(isOpen));
+    }
+    return;
+  }
+  if (dropdown) {
+    const isOpen = dropdown.classList.toggle('dropdown-open');
+    if (toggleBtn) toggleBtn.setAttribute('aria-expanded', String(isOpen));
+  }
+  scrollToSection('#members');
+}
+
+document.addEventListener('click', (e) => {
+  const dropdown = document.getElementById('membersNavDropdown');
+  if (dropdown && !dropdown.contains(e.target)) {
+    closeMembersDropdown();
+  }
 });
 
 /* --- ANIMATIONS --- */
@@ -156,7 +205,9 @@ async function fetchMembers() {
   try {
     const res = await fetch(`${API}/members?_t=${Date.now()}`, { credentials: 'include' });
     state.members = await res.json();
+    renderGenSubButtons();
     filterMembers(currentMemberFilter);
+    updateStats();
   } catch (err) {
     console.error('Error fetching members:', err);
   }
@@ -291,8 +342,62 @@ function filterMembers(roleFilter) {
   renderMembers();
 }
 
+function renderGenSubButtons() {
+  const members = state.members || [];
+  const genCounts = {};
+  for (const m of members) {
+    const g = String(m.gen || '').trim();
+    if (g) genCounts[g] = (genCounts[g] || 0) + 1;
+  }
+
+  const navGrid = document.getElementById('navGenSubButtons');
+  if (navGrid) {
+    let navHtml = `<button type="button" class="nav-sub-btn ${currentGenFilter === 'all' ? 'active' : ''}" data-gen="all" onclick="selectMemberGen('all', true)">All <span class="gen-count-pill">${members.length}</span></button>`;
+    for (let i = 1; i <= MAX_MEMBER_GENERATIONS; i++) {
+      const genName = `Gen ${i}`;
+      const count = genCounts[genName] || 0;
+      const activeClass = currentGenFilter === genName ? 'active' : '';
+      navHtml += `<button type="button" class="nav-sub-btn ${activeClass}" data-gen="${genName}" onclick="selectMemberGen('${genName}', true)">${genName}${count > 0 ? ` <span class="gen-count-pill">${count}</span>` : ''}</button>`;
+    }
+    navGrid.innerHTML = navHtml;
+  }
+
+  const sectionFilter = document.getElementById('membersGenFilter');
+  if (sectionFilter) {
+    let secHtml = `<button type="button" class="gen-filter-btn ${currentGenFilter === 'all' ? 'active' : ''}" data-gen="all" onclick="selectMemberGen('all', false)">All Gens <span class="gen-count-pill">${members.length}</span></button>`;
+    for (let i = 1; i <= MAX_MEMBER_GENERATIONS; i++) {
+      const genName = `Gen ${i}`;
+      const count = genCounts[genName] || 0;
+      const activeClass = currentGenFilter === genName ? 'active' : '';
+      secHtml += `<button type="button" class="gen-filter-btn ${activeClass}" data-gen="${genName}" onclick="selectMemberGen('${genName}', false)">${genName}${count > 0 ? ` <span class="gen-count-pill">${count}</span>` : ''}</button>`;
+    }
+    sectionFilter.innerHTML = secHtml;
+  }
+}
+
+function selectMemberGen(gen, fromNav = false) {
+  currentGenFilter = gen || 'all';
+
+  document.querySelectorAll('#navGenSubButtons .nav-sub-btn, #membersGenFilter .gen-filter-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.getAttribute('data-gen') === currentGenFilter);
+  });
+
+  renderMembers();
+
+  if (fromNav) {
+    closeMembersDropdown();
+    scrollToSection('#members');
+  }
+}
+
 function renderMembers() {
   let filtered = state.members || [];
+
+  // 0. Generation Filter
+  if (currentGenFilter !== 'all') {
+    const targetGen = currentGenFilter.trim().toLowerCase();
+    filtered = filtered.filter(m => String(m.gen || '').trim().toLowerCase() === targetGen);
+  }
   
   // 1. Role Filter
   if (currentMemberFilter !== 'all') {
@@ -331,10 +436,12 @@ function renderMembers() {
   const meta = document.getElementById('membersSearchMeta');
   if (meta) {
     const total = (state.members || []).length;
+    const genSuffix = currentGenFilter !== 'all' ? ` in ${sanitizeText(currentGenFilter)}` : '';
     if (currentMemberSearchQuery) {
-      meta.innerHTML = `<span class="search-badge">Found <strong>${filtered.length}</strong> of ${total} members matching "${sanitizeText(currentMemberSearchQuery)}"</span>`;
-    } else if (currentMemberFilter !== 'all') {
-      meta.innerHTML = `<span class="search-badge">Showing <strong>${filtered.length}</strong> ${sanitizeText(currentMemberFilter)}s</span>`;
+      meta.innerHTML = `<span class="search-badge">Found <strong>${filtered.length}</strong> of ${total} members matching "${sanitizeText(currentMemberSearchQuery)}"${genSuffix}</span>`;
+    } else if (currentGenFilter !== 'all' || currentMemberFilter !== 'all') {
+      const roleText = currentMemberFilter !== 'all' ? ` ${sanitizeText(currentMemberFilter)}s` : ' members';
+      meta.innerHTML = `<span class="search-badge">Showing <strong>${filtered.length}</strong>${roleText}${genSuffix}</span>`;
     } else {
       meta.innerHTML = `<span class="search-count">Total <strong>${total}</strong> Members</span>`;
     }
@@ -351,6 +458,7 @@ function renderMembers() {
           <h3 style="font-family:'Cinzel', serif; color:var(--gold); margin-bottom: 0.5rem; font-size:1.25rem;">No Members Found</h3>
           <p style="color:var(--text-muted); font-size: 0.9rem; margin-bottom: 1.25rem;">
             No members matched "<strong>${sanitizeText(currentMemberSearchQuery)}</strong>"
+            ${currentGenFilter !== 'all' ? ` in <em>${sanitizeText(currentGenFilter)}</em>` : ''}
             ${currentMemberFilter !== 'all' ? ` in category <em>${sanitizeText(currentMemberFilter)}</em>` : ''}.
           </p>
           <button type="button" class="btn-secondary" onclick="clearMemberSearch()" style="display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.5rem 1.2rem; border-radius: 50px;">
@@ -359,7 +467,16 @@ function renderMembers() {
         </div>
       `;
     } else {
-      container.innerHTML = `<div class="empty-state" style="grid-column: 1 / -1;"><p>No members found in this category.</p></div>`;
+      container.innerHTML = `
+        <div class="empty-state" style="grid-column: 1 / -1; padding: 3rem 1rem; text-align: center;">
+          <div style="font-size: 2.2rem; margin-bottom: 0.65rem;">👥</div>
+          <h3 style="font-family:'Cinzel', serif; color:var(--gold); margin-bottom: 0.45rem; font-size:1.2rem;">No Members Found</h3>
+          <p style="color:var(--text-muted); font-size: 0.9rem; margin-bottom: 1.15rem;">
+            No members found${currentGenFilter !== 'all' ? ` in <strong>${sanitizeText(currentGenFilter)}</strong>` : ' in this category'}.
+          </p>
+          ${currentGenFilter !== 'all' ? `<button type="button" class="btn-secondary" onclick="selectMemberGen('all')" style="display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.5rem 1.2rem; border-radius: 50px;">Show All Generations</button>` : ''}
+        </div>
+      `;
     }
     return;
   }
@@ -397,7 +514,7 @@ function showMemberDetails(id) {
       </div>
       <h2 style="font-family:'Cinzel', serif; color:var(--gold); font-size:1.5rem; margin-bottom:0.5rem;">${sanitizeText(member.name)}</h2>
       <div style="color:var(--text-muted); font-weight:600; letter-spacing:0.1em; text-transform:uppercase; font-size:0.8rem; margin-bottom:1rem;">${sanitizeText(member.role)}</div>
-      <div style="display:inline-block; border:1px solid rgba(212,168,67,0.3); padding:0.3rem 1rem; border-radius:50px; font-size:0.8rem; margin-bottom:1.5rem;">Year ${sanitizeText(String(member.year || '?'))} • ${sanitizeText(member.department)} • Sec ${sanitizeText(member.section)} • ${sanitizeText(member.roll_no || 'N/A')} • ${sanitizeText(member.gen || 'Gen X')}</div>
+      <div style="display:inline-block; border:1px solid rgba(212,168,67,0.3); padding:0.3rem 1rem; border-radius:50px; font-size:0.8rem; margin-bottom:1.5rem;">Year ${sanitizeText(String(member.year || '?'))} • ${sanitizeText(member.department)} • Sec ${sanitizeText(member.section)} • ${sanitizeText(member.roll_no || 'N/A')} • ${sanitizeText(member.gen || 'Gen X')}${member.gender ? ` • ${sanitizeText(member.gender)}` : ''}</div>
       ${member.bio ? `<p style="color:var(--text-muted); font-size:0.95rem; line-height:1.6; text-align:left; background:var(--surface); padding:1.5rem; border-radius:var(--radius-sm); border:1px solid var(--border);">${sanitizeText(member.bio)}</p>` : ''}
       ${state.isAdmin ? `
         <div style="margin-top:1.5rem; display:flex; gap:0.8rem;">
@@ -588,11 +705,19 @@ updateLiveClock();
 
 function updateStats() {
   const memEl = document.getElementById('statMembers');
+  const malesEl = document.getElementById('statMales');
+  const femalesEl = document.getElementById('statFemales');
   const fndEl = document.getElementById('statFounders');
   const achEl = document.getElementById('statAchievements');
   const evEl = document.getElementById('statEvents');
   
-  if (memEl) memEl.innerText = state.members ? state.members.length : 0;
+  const members = state.members || [];
+  const malesCount = members.filter(m => String(m.gender || '').trim().toLowerCase() === 'male').length;
+  const femalesCount = members.filter(m => String(m.gender || '').trim().toLowerCase() === 'female').length;
+
+  if (memEl) memEl.innerText = members.length;
+  if (malesEl) malesEl.innerText = malesCount;
+  if (femalesEl) femalesEl.innerText = femalesCount;
   if (fndEl) fndEl.innerText = state.founders ? state.founders.length : 0;
   if (achEl) achEl.innerText = state.achievements ? state.achievements.length : 0;
   if (evEl) evEl.innerText = state.events ? state.events.length : 0;
@@ -746,12 +871,13 @@ function renderDashboardContent() {
   if (currentAdminTab === 'members') {
     tableHtml = `
       <table class="admin-table">
-        <thead><tr><th>Name</th><th>Dept</th><th>Role</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Name</th><th>Gen / Gender</th><th>Dept</th><th>Role</th><th>Actions</th></tr></thead>
         <tbody>
-          ${state.members.length === 0 ? '<tr><td colspan="4" style="text-align:center; padding:2rem; color:var(--text-muted);">No members found.</td></tr>' : ''}
+          ${state.members.length === 0 ? '<tr><td colspan="5" style="text-align:center; padding:2rem; color:var(--text-muted);">No members found.</td></tr>' : ''}
           ${state.members.map(m => `
             <tr>
               <td><strong>${sanitizeText(m.name)}</strong></td>
+              <td>${sanitizeText(m.gen || '-')} • ${sanitizeText(m.gender || '-')}</td>
               <td>${sanitizeText(m.department)} (${sanitizeText(m.section)})</td>
               <td>${sanitizeText(m.role)}</td>
               <td class="actions">
@@ -998,7 +1124,7 @@ function openCreateModal(type, prefillDate = '') {
   
   if (type === 'members') {
     let genOptions = '<option value="" disabled selected>-- Select Generation --</option>';
-    for(let i=1; i<=100; i++) genOptions += `<option value="Gen ${i}">Gen ${i}</option>`;
+    for(let i=1; i<=MAX_MEMBER_GENERATIONS; i++) genOptions += `<option value="Gen ${i}">Gen ${i}</option>`;
     
     let yearOptions = '<option value="" disabled selected>-- Select Year --</option>';
     for(let i=1; i<=4; i++) yearOptions += `<option value="${i}">Year ${i}</option>`;
@@ -1012,6 +1138,13 @@ function openCreateModal(type, prefillDate = '') {
         <div class="form-group"><label>Section</label><input type="text" name="section" required></div>
         <div class="form-group"><label>Year</label><select name="year" required>${yearOptions}</select></div>
         <div class="form-group"><label>Generation</label><select name="gen" required>${genOptions}</select></div>
+        <div class="form-group"><label>Gender</label>
+          <select name="gender" required>
+            <option value="" disabled selected>-- Select Gender --</option>
+            <option value="Male">Male</option>
+            <option value="Female">Female</option>
+          </select>
+        </div>
         <div class="form-group"><label>Role</label><input type="text" name="role" placeholder="e.g. Member, Secretary, Cultural Head" required></div>
         <div class="form-group"><label>Bio</label><textarea name="bio"></textarea></div>
         <div class="form-group">
@@ -1537,10 +1670,15 @@ async function openEditModal(type, id) {
   
   if (type === 'members') {
     let genOptions = '<option value="" disabled>-- Select Generation --</option>';
-    for (let i = 1; i <= 100; i++) {
+    let hasSelectedGen = false;
+    for (let i = 1; i <= MAX_MEMBER_GENERATIONS; i++) {
       const g = `Gen ${i}`;
       const sel = (item.gen === g) ? 'selected' : '';
+      if (sel) hasSelectedGen = true;
       genOptions += `<option value="${g}" ${sel}>${g}</option>`;
+    }
+    if (item.gen && !hasSelectedGen) {
+      genOptions += `<option value="${sanitizeText(item.gen)}" selected>${sanitizeText(item.gen)}</option>`;
     }
     
     let yearOptions = '<option value="" disabled>-- Select Year --</option>';
@@ -1548,6 +1686,8 @@ async function openEditModal(type, id) {
       const sel = (String(item.year) === String(i)) ? 'selected' : '';
       yearOptions += `<option value="${i}" ${sel}>Year ${i}</option>`;
     }
+
+    const itemGender = String(item.gender || '').trim().toLowerCase();
     
     formHtml = `
       <h2 class="item-modal-title">Edit Member</h2>
@@ -1558,6 +1698,13 @@ async function openEditModal(type, id) {
         <div class="form-group"><label>Section</label><input type="text" name="section" value="${sanitizeText(item.section || '')}" required></div>
         <div class="form-group"><label>Year</label><select name="year" required>${yearOptions}</select></div>
         <div class="form-group"><label>Generation</label><select name="gen" required>${genOptions}</select></div>
+        <div class="form-group"><label>Gender</label>
+          <select name="gender" required>
+            <option value="" disabled ${!itemGender ? 'selected' : ''}>-- Select Gender --</option>
+            <option value="Male" ${itemGender === 'male' ? 'selected' : ''}>Male</option>
+            <option value="Female" ${itemGender === 'female' ? 'selected' : ''}>Female</option>
+          </select>
+        </div>
         <div class="form-group"><label>Role</label><input type="text" name="role" value="${sanitizeText(item.role || '')}" placeholder="e.g. Member, Secretary, Cultural Head" required></div>
         <div class="form-group"><label>Bio</label><textarea name="bio">${sanitizeText(item.bio || '')}</textarea></div>
         <div class="form-group">
@@ -1988,6 +2135,9 @@ window.applyPhotoAdjustment = applyPhotoAdjustment;
 window.handleMemberSearch = handleMemberSearch;
 window.clearMemberSearch = clearMemberSearch;
 window.renderMembers = renderMembers;
+window.selectMemberGen = selectMemberGen;
+window.toggleMembersDropdown = toggleMembersDropdown;
+window.handleMembersNavClick = handleMembersNavClick;
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && document.activeElement && document.activeElement.id === 'memberSearchInput') {

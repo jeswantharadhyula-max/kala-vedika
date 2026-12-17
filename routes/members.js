@@ -9,9 +9,27 @@ const upload = createUploader('member');
 
 router.get('/', async (req, res) => {
   try {
-    const members = await Member.find().sort({ createdAt: -1 });
+    const filter = {};
+    if (req.query.gen && req.query.gen !== 'all') {
+      filter.gen = String(req.query.gen).trim();
+    }
+    const members = await Member.find(filter).sort({ createdAt: -1 });
     res.json(members);
   } catch (e) { res.status(500).json({ error: 'Failed to fetch members' }); }
+});
+
+router.get('/stats', async (req, res) => {
+  try {
+    const members = await Member.find({}, 'gender gen').lean();
+    let males = 0;
+    let females = 0;
+    for (const m of members) {
+      const g = String(m.gender || '').trim().toLowerCase();
+      if (g === 'male') males++;
+      else if (g === 'female') females++;
+    }
+    res.json({ total: members.length, males, females });
+  } catch (e) { res.status(500).json({ error: 'Failed to fetch member stats' }); }
 });
 
 router.get('/:id', async (req, res) => {
@@ -25,9 +43,17 @@ router.get('/:id', async (req, res) => {
   } catch (e) { res.status(500).json({ error: 'Failed to fetch member' }); }
 });
 
+function normalizeGender(val) {
+  if (!val) return '';
+  const v = String(val).trim().toLowerCase();
+  if (v === 'male' || v === 'm') return 'Male';
+  if (v === 'female' || v === 'f') return 'Female';
+  return '';
+}
+
 router.post('/', requireAdmin, upload.single('photo'), async (req, res) => {
   try {
-    const { name, department, section, role, bio, roll_no, gen, year } = req.body;
+    const { name, department, section, role, bio, roll_no, gen, year, gender } = req.body;
     if (!name || !department || !section || !roll_no || !gen) {
       return res.status(400).json({ error: 'Name, department, section, roll_no, and generation are required' });
     }
@@ -43,6 +69,7 @@ router.post('/', requireAdmin, upload.single('photo'), async (req, res) => {
       department: String(department).trim(),
       section: String(section).trim(),
       gen: String(gen).trim(),
+      gender: normalizeGender(gender),
       year: year ? String(year).trim() : '',
       role: role ? String(role).trim() : 'Member',
       bio: bio ? String(bio).trim() : '',
@@ -74,12 +101,13 @@ router.put('/:id', requireAdmin, upload.single('photo'), async (req, res) => {
       if (member.photo) safeUnlinkUpload(member.photo);
       member.photo = null;
     }
-    const { name, department, section, role, bio, roll_no, gen, year } = req.body;
+    const { name, department, section, role, bio, roll_no, gen, year, gender } = req.body;
     if (name) member.name = String(name).trim();
     if (roll_no) member.roll_no = String(roll_no).trim();
     if (department) member.department = String(department).trim();
     if (section) member.section = String(section).trim();
     if (gen) member.gen = String(gen).trim();
+    if (gender !== undefined) member.gender = normalizeGender(gender);
     if (year !== undefined) member.year = String(year).trim();
     if (role) member.role = String(role).trim();
     if (bio !== undefined) member.bio = String(bio).trim();
