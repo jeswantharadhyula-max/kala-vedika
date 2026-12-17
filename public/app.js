@@ -170,6 +170,15 @@ document.addEventListener('click', (e) => {
   }
 });
 
+const membersNavDropdownEl = document.getElementById('membersNavDropdown');
+if (membersNavDropdownEl) {
+  membersNavDropdownEl.addEventListener('mouseleave', () => {
+    if (window.innerWidth > 768) {
+      closeMembersDropdown();
+    }
+  });
+}
+
 /* --- ANIMATIONS --- */
 function setupIntersectionObservers() {
   const observer = new IntersectionObserver((entries) => {
@@ -270,6 +279,7 @@ async function fetchFeedback() {
 
 function renderAllPublicSections() {
   renderFounders(state.founders);
+  renderGenSubButtons();
   filterMembers(currentMemberFilter);
   filterAchievements(currentAchievementFilter);
   renderCalendar();
