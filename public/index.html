@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=Inter:wght@300;400;500;600&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=2026.9" />
+  <link rel="stylesheet" href="style.css?v=2026.10" />
 </head>
 <body>
   <audio id="bgMusic" loop>
@@ -485,9 +485,33 @@
     </div>
   </div>
 
+  <!-- ACHIEVEMENT PHOTO LIGHTBOX -->
+  <div class="modal-overlay lightbox-overlay" id="achievementLightboxModal" onclick="closeAchievementLightbox(event)">
+    <div class="lightbox-dialog" onclick="event.stopPropagation()">
+      <div class="lightbox-topbar">
+        <div class="lightbox-meta">
+          <span class="lightbox-category" id="lightboxCategory"></span>
+          <h3 class="lightbox-title" id="lightboxTitle"></h3>
+          <span class="lightbox-counter" id="lightboxCounter"></span>
+        </div>
+        <div class="lightbox-actions">
+          <button type="button" class="lightbox-action-btn" id="lightboxDownloadBtn" onclick="downloadCurrentLightboxPhoto()" title="Download Current Photo">⬇️ Download</button>
+          <button type="button" class="lightbox-action-btn lightbox-download-all-btn" id="lightboxDownloadAllBtn" onclick="downloadAllLightboxPhotos()" title="Download All Photos" style="display:none;">⬇️ All</button>
+          <button type="button" class="lightbox-close-btn" onclick="closeAchievementLightbox()" aria-label="Close Lightbox">✕</button>
+        </div>
+      </div>
+      <div class="lightbox-stage" id="lightboxStage" ontouchstart="handleLightboxTouchStart(event)" ontouchend="handleLightboxTouchEnd(event)">
+        <button type="button" class="lightbox-nav-btn lightbox-prev" id="lightboxPrevBtn" onclick="stepAchievementLightbox(-1)" aria-label="Previous Photo">‹</button>
+        <img id="lightboxImg" src="" alt="Achievement Full View" />
+        <button type="button" class="lightbox-nav-btn lightbox-next" id="lightboxNextBtn" onclick="stepAchievementLightbox(1)" aria-label="Next Photo">›</button>
+      </div>
+      <div class="lightbox-thumbs" id="lightboxThumbs"></div>
+    </div>
+  </div>
+
   <!-- TOAST -->
   <div class="toast" id="toast"></div>
 
-  <script src="app.js?v=2026.18"></script>
+  <script src="app.js?v=2026.19"></script>
 </body>
 </html>

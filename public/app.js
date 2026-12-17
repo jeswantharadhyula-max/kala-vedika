@@ -29,6 +29,11 @@ let currentMemberFilter = 'all';
 let currentGenFilter = 'all';
 let currentMemberSearchQuery = '';
 let currentAchievementFilter = 'all';
+const MAX_ACHIEVEMENT_PHOTOS = 6;
+let achCardSlideIndex = {};
+let achCardTouchStartX = 0;
+let achLightboxState = { id: null, title: '', category: '', photos: [], index: 0, touchStartX: 0 };
+let achPhotoDraft = { mode: 'create', existing: [], newItems: [] };
 
 // Elements
 const navbar = document.getElementById('navbar');
@@ -610,6 +615,198 @@ function showMemberDetails(id) {
   itemModal.classList.add('open');
 }
 
+function getAchievementPhotos(a) {
+  if (!a) return [];
+  if (Array.isArray(a.photos) && a.photos.length > 0) {
+    return a.photos.filter(Boolean).slice(0, MAX_ACHIEVEMENT_PHOTOS);
+  }
+  return a.photo ? [a.photo] : [];
+}
+
+function setAchCardSlide(achId, nextIdx) {
+  const ach = (state.achievements || []).find(item => String(item._id) === String(achId));
+  const photos = getAchievementPhotos(ach);
+  if (photos.length === 0) return;
+
+  const idx = ((nextIdx % photos.length) + photos.length) % photos.length;
+  achCardSlideIndex[achId] = idx;
+
+  const card = document.querySelector(`.achievement-card[data-ach-id="${achId}"]`);
+  if (!card) return;
+  const img = card.querySelector('.ach-carousel-img');
+  if (img) img.src = photos[idx];
+  const counter = card.querySelector('.ach-carousel-count');
+  if (counter) counter.innerText = `${idx + 1} / ${photos.length}`;
+  card.querySelectorAll('.ach-carousel-dot').forEach((dot, i) => {
+    dot.classList.toggle('active', i === idx);
+  });
+}
+
+function stepAchCardSlide(achId, delta, event) {
+  if (event) event.stopPropagation();
+  const curr = achCardSlideIndex[achId] || 0;
+  setAchCardSlide(achId, curr + delta);
+}
+
+function handleAchCardTouchStart(event) {
+  if (event.touches && event.touches.length === 1) {
+    achCardTouchStartX = event.touches[0].clientX;
+  }
+}
+
+function handleAchCardTouchEnd(achId, event) {
+  if (!event.changedTouches || event.changedTouches.length === 0) return;
+  const dx = event.changedTouches[0].clientX - achCardTouchStartX;
+  if (Math.abs(dx) >= 35) {
+    event.stopPropagation();
+    stepAchCardSlide(achId, dx < 0 ? 1 : -1);
+  }
+}
+
+async function downloadPhotoSrc(src, filenameBase = 'kala-vedika-photo') {
+  if (!src) return;
+  const safeBase = String(filenameBase || 'kala-vedika-photo')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/gi, '_')
+    .replace(/^_+|_+$/g, '') || 'kala-vedika-photo';
+  try {
+    const res = await fetch(src);
+    const blob = await res.blob();
+    const mimeExt = (blob.type && blob.type.includes('/')) ? blob.type.split('/')[1].split(';')[0] : 'jpg';
+    const ext = mimeExt === 'jpeg' ? 'jpg' : mimeExt;
+    const blobUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = blobUrl;
+    link.download = `${safeBase}.${ext}`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+    showToast('Photo downloaded!', 'success');
+  } catch (err) {
+    const link = document.createElement('a');
+    link.href = src;
+    link.download = `${safeBase}.jpg`;
+    link.target = '_blank';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  }
+}
+
+function downloadAchCardPhoto(achId, event) {
+  if (event) event.stopPropagation();
+  const ach = (state.achievements || []).find(item => String(item._id) === String(achId));
+  const photos = getAchievementPhotos(ach);
+  if (photos.length === 0) return;
+  const idx = (achCardSlideIndex[achId] || 0) % photos.length;
+  downloadPhotoSrc(photos[idx], `${ach.title || 'achievement'}_photo_${idx + 1}`);
+}
+
+function openAchievementLightbox(achId, startIndex = null) {
+  const ach = (state.achievements || []).find(item => String(item._id) === String(achId));
+  const photos = getAchievementPhotos(ach);
+  if (!ach || photos.length === 0) return;
+
+  const idx = startIndex !== null ? startIndex : (achCardSlideIndex[achId] || 0);
+  achLightboxState = {
+    id: achId,
+    title: ach.title || 'Achievement',
+    category: ach.category || '',
+    photos,
+    index: ((idx % photos.length) + photos.length) % photos.length,
+    touchStartX: 0
+  };
+  renderAchievementLightbox();
+  const modal = document.getElementById('achievementLightboxModal');
+  if (modal) modal.classList.add('open');
+}
+
+function renderAchievementLightbox() {
+  const { title, category, photos, index } = achLightboxState;
+  const img = document.getElementById('lightboxImg');
+  const titleEl = document.getElementById('lightboxTitle');
+  const catEl = document.getElementById('lightboxCategory');
+  const counterEl = document.getElementById('lightboxCounter');
+  const prevBtn = document.getElementById('lightboxPrevBtn');
+  const nextBtn = document.getElementById('lightboxNextBtn');
+  const dlAllBtn = document.getElementById('lightboxDownloadAllBtn');
+  const thumbsEl = document.getElementById('lightboxThumbs');
+
+  if (img) img.src = photos[index] || '';
+  if (titleEl) titleEl.innerText = title;
+  if (catEl) catEl.innerText = category;
+  if (counterEl) counterEl.innerText = `Photo ${index + 1} of ${photos.length}`;
+
+  const showNav = photos.length > 1;
+  if (prevBtn) prevBtn.style.display = showNav ? 'flex' : 'none';
+  if (nextBtn) nextBtn.style.display = showNav ? 'flex' : 'none';
+  if (dlAllBtn) {
+    dlAllBtn.style.display = showNav ? 'inline-flex' : 'none';
+    dlAllBtn.innerText = `⬇️ All (${photos.length})`;
+  }
+
+  if (thumbsEl) {
+    if (showNav) {
+      thumbsEl.innerHTML = photos.map((src, i) => `
+        <button type="button" class="lightbox-thumb-btn ${i === index ? 'active' : ''}" onclick="setAchievementLightboxIndex(${i})">
+          <img src="${sanitizeText(src)}" alt="Photo ${i + 1}">
+        </button>
+      `).join('');
+      thumbsEl.style.display = 'flex';
+    } else {
+      thumbsEl.innerHTML = '';
+      thumbsEl.style.display = 'none';
+    }
+  }
+}
+
+function setAchievementLightboxIndex(idx) {
+  const len = achLightboxState.photos.length;
+  if (len === 0) return;
+  achLightboxState.index = ((idx % len) + len) % len;
+  renderAchievementLightbox();
+}
+
+function stepAchievementLightbox(delta) {
+  setAchievementLightboxIndex(achLightboxState.index + delta);
+}
+
+function closeAchievementLightbox(event) {
+  const modal = document.getElementById('achievementLightboxModal');
+  if (!modal) return;
+  if (event && event.target !== modal) return;
+  modal.classList.remove('open');
+}
+
+function downloadCurrentLightboxPhoto() {
+  const { title, photos, index } = achLightboxState;
+  if (!photos[index]) return;
+  downloadPhotoSrc(photos[index], `${title}_photo_${index + 1}`);
+}
+
+async function downloadAllLightboxPhotos() {
+  const { title, photos } = achLightboxState;
+  for (let i = 0; i < photos.length; i++) {
+    await downloadPhotoSrc(photos[i], `${title}_photo_${i + 1}`);
+    await new Promise(r => setTimeout(r, 200));
+  }
+}
+
+function handleLightboxTouchStart(event) {
+  if (event.touches && event.touches.length === 1) {
+    achLightboxState.touchStartX = event.touches[0].clientX;
+  }
+}
+
+function handleLightboxTouchEnd(event) {
+  if (!event.changedTouches || event.changedTouches.length === 0) return;
+  const dx = event.changedTouches[0].clientX - achLightboxState.touchStartX;
+  if (Math.abs(dx) >= 40 && achLightboxState.photos.length > 1) {
+    stepAchievementLightbox(dx < 0 ? 1 : -1);
+  }
+}
+
 function filterAchievements(category) {
   currentAchievementFilter = category || 'all';
   
@@ -620,7 +817,8 @@ function filterAchievements(category) {
 
   let filtered = state.achievements;
   if (currentAchievementFilter !== 'all') {
-    filtered = state.achievements.filter(a => a.category === currentAchievementFilter);
+    const targetCat = currentAchievementFilter.trim().toLowerCase();
+    filtered = state.achievements.filter(a => String(a.category || '').trim().toLowerCase() === targetCat);
   }
 
   const container = document.getElementById('achievementsGrid');
@@ -629,21 +827,55 @@ function filterAchievements(category) {
     return;
   }
 
-  container.innerHTML = filtered.map(a => `
-    <div class="achievement-card reveal" style="position:relative;">
-      ${state.isAdmin ? `
-        <div class="card-admin-actions">
-          <button class="card-admin-btn card-admin-edit" onclick="event.stopPropagation(); openEditModal('achievements', '${a._id}')" title="Edit Achievement">✏️</button>
-          <button class="card-admin-btn card-admin-del" onclick="event.stopPropagation(); deleteItem('achievements', '${a._id}')" title="Delete Achievement">🗑️</button>
+  container.innerHTML = filtered.map(a => {
+    const photos = getAchievementPhotos(a);
+    const currIdx = photos.length > 0 ? ((achCardSlideIndex[a._id] || 0) % photos.length) : 0;
+    achCardSlideIndex[a._id] = currIdx;
+
+    const mediaHtml = photos.length > 0 ? `
+      <div class="ach-carousel" ontouchstart="handleAchCardTouchStart(event)" ontouchend="handleAchCardTouchEnd('${a._id}', event)">
+        <img
+          src="${sanitizeText(photos[currIdx])}"
+          alt="${sanitizeText(a.title)}"
+          class="ach-carousel-img"
+          loading="lazy"
+          onclick="openAchievementLightbox('${a._id}')"
+          title="Click to view full size"
+          onerror="this.onerror=null; this.closest('.ach-carousel').outerHTML='<div class=\'achievement-icon\'>🏆</div>';"
+        >
+        <div class="ach-carousel-overlay-top">
+          ${photos.length > 1 ? `<span class="ach-carousel-count">${currIdx + 1} / ${photos.length}</span>` : '<span></span>'}
+          <div class="ach-carousel-tools">
+            <button type="button" class="ach-tool-btn" onclick="openAchievementLightbox('${a._id}'); event.stopPropagation();" title="View Full Size">🔍</button>
+            <button type="button" class="ach-tool-btn" onclick="downloadAchCardPhoto('${a._id}', event)" title="Download Photo">⬇️</button>
+          </div>
         </div>
-      ` : ''}
-      ${a.photo ? `<img src="${sanitizeText(a.photo)}" style="width:100%; height:160px; object-fit:cover; border-radius:8px; margin-bottom:1rem;" onerror="this.onerror=null; this.outerHTML='<div class=\'achievement-icon\'>🏆</div>';">` : `<div class="achievement-icon">🏆</div>`}
-      <div class="achievement-category">${sanitizeText(a.category)}</div>
-      <h3 class="achievement-title">${sanitizeText(a.title)}</h3>
-      <p class="achievement-desc">${sanitizeText(a.description)}</p>
-      ${a.date ? `<div class="achievement-date">${sanitizeText(formatDate(a.date))}</div>` : ''}
-    </div>
-  `).join('');
+        ${photos.length > 1 ? `
+          <button type="button" class="ach-carousel-arrow ach-prev" onclick="stepAchCardSlide('${a._id}', -1, event)" aria-label="Previous photo">‹</button>
+          <button type="button" class="ach-carousel-arrow ach-next" onclick="stepAchCardSlide('${a._id}', 1, event)" aria-label="Next photo">›</button>
+          <div class="ach-carousel-dots" onclick="event.stopPropagation()">
+            ${photos.map((_, idx) => `<button type="button" class="ach-carousel-dot ${idx === currIdx ? 'active' : ''}" onclick="setAchCardSlide('${a._id}', ${idx})" aria-label="Photo ${idx + 1}"></button>`).join('')}
+          </div>
+        ` : ''}
+      </div>
+    ` : `<div class="achievement-icon">🏆</div>`;
+
+    return `
+      <div class="achievement-card reveal" data-ach-id="${a._id}" style="position:relative;">
+        ${state.isAdmin ? `
+          <div class="card-admin-actions">
+            <button class="card-admin-btn card-admin-edit" onclick="event.stopPropagation(); openEditModal('achievements', '${a._id}')" title="Edit Achievement">✏️</button>
+            <button class="card-admin-btn card-admin-del" onclick="event.stopPropagation(); deleteItem('achievements', '${a._id}')" title="Delete Achievement">🗑️</button>
+          </div>
+        ` : ''}
+        ${mediaHtml}
+        <div class="achievement-category">${sanitizeText(a.category)}</div>
+        <h3 class="achievement-title">${sanitizeText(a.title)}</h3>
+        <p class="achievement-desc">${sanitizeText(a.description)}</p>
+        ${a.date ? `<div class="achievement-date">${sanitizeText(formatDate(a.date))}</div>` : ''}
+      </div>
+    `;
+  }).join('');
   
   setupIntersectionObservers();
 }
@@ -1014,13 +1246,14 @@ function renderDashboardContent() {
   } else if (currentAdminTab === 'achievements') {
     tableHtml = `
       <table class="admin-table">
-        <thead><tr><th>Title</th><th>Category</th><th>Date</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Title</th><th>Category</th><th>Photos</th><th>Date</th><th>Actions</th></tr></thead>
         <tbody>
-          ${state.achievements.length === 0 ? '<tr><td colspan="4" style="text-align:center; padding:2rem; color:var(--text-muted);">No achievements found.</td></tr>' : ''}
+          ${state.achievements.length === 0 ? '<tr><td colspan="5" style="text-align:center; padding:2rem; color:var(--text-muted);">No achievements found.</td></tr>' : ''}
           ${state.achievements.map(a => `
             <tr>
               <td><strong>${sanitizeText(a.title)}</strong></td>
               <td>${sanitizeText(a.category)}</td>
+              <td>📷 ${getAchievementPhotos(a).length} / ${MAX_ACHIEVEMENT_PHOTOS}</td>
               <td>${sanitizeText(a.date)}</td>
               <td class="actions">
                 <button class="btn-icon btn-edit" onclick="openEditModal('achievements', '${a._id}')" title="Edit">✏️ Edit</button>
@@ -1415,6 +1648,7 @@ function openCreateModal(type, prefillDate = '') {
       </form>
     `;
   } else if (type === 'achievements') {
+    achPhotoDraft = { mode: 'create', existing: [], newItems: [] };
     formHtml = `
       <h2 class="item-modal-title">Add New Achievement</h2>
       <form onsubmit="handleFormSubmit(event, 'achievements')">
@@ -1423,9 +1657,9 @@ function openCreateModal(type, prefillDate = '') {
         <div class="form-group"><label>Date (YYYY-MM-DD)</label><input type="date" name="date" required></div>
         <div class="form-group"><label>Description</label><textarea name="description" required></textarea></div>
         <div class="form-group">
-          <label>Photo</label>
-          <input type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/gif" onchange="previewSelectedPhoto(this, 'createAchPhotoPreview', 'achievements')">
-          <div id="createAchPhotoPreview"></div>
+          <label>Event Photos (Up to ${MAX_ACHIEVEMENT_PHOTOS}) <span id="achPhotoDraftCount" style="color:var(--gold); font-size:0.78rem;">0 / ${MAX_ACHIEVEMENT_PHOTOS}</span></label>
+          <input type="file" id="achMultiPhotoInput" accept="image/jpeg,image/png,image/webp,image/gif" multiple onchange="handleAchPhotosSelect(this)">
+          <div id="achPhotoDraftGrid" class="ach-draft-grid"></div>
         </div>
         <button type="submit" class="btn-primary btn-full">Save Achievement</button>
       </form>
@@ -1451,7 +1685,76 @@ function openCreateModal(type, prefillDate = '') {
   }
   
   content.innerHTML = formHtml;
+  if (type === 'achievements') {
+    renderAchPhotosDraftPreview();
+  }
   itemModal.classList.add('open');
+}
+
+function handleAchPhotosSelect(input) {
+  if (!input || !input.files || input.files.length === 0) return;
+  const totalNow = achPhotoDraft.existing.length + achPhotoDraft.newItems.length;
+  const remaining = MAX_ACHIEVEMENT_PHOTOS - totalNow;
+  if (remaining <= 0) {
+    showToast(`Maximum ${MAX_ACHIEVEMENT_PHOTOS} photos allowed per achievement`, 'error');
+    input.value = '';
+    return;
+  }
+
+  const chosen = Array.from(input.files);
+  if (chosen.length > remaining) {
+    showToast(`Only ${remaining} more photo(s) can be added (max ${MAX_ACHIEVEMENT_PHOTOS})`, 'error');
+  }
+
+  chosen.slice(0, remaining).forEach(file => {
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      achPhotoDraft.newItems.push({ file, previewUrl: ev.target.result });
+      renderAchPhotosDraftPreview();
+    };
+    reader.readAsDataURL(file);
+  });
+  input.value = '';
+}
+
+function removeAchDraftPhoto(kind, index) {
+  if (kind === 'existing') {
+    achPhotoDraft.existing.splice(index, 1);
+  } else {
+    achPhotoDraft.newItems.splice(index, 1);
+  }
+  renderAchPhotosDraftPreview();
+}
+
+function renderAchPhotosDraftPreview() {
+  const grid = document.getElementById('achPhotoDraftGrid');
+  const countEl = document.getElementById('achPhotoDraftCount');
+  const total = achPhotoDraft.existing.length + achPhotoDraft.newItems.length;
+  if (countEl) countEl.innerText = `${total} / ${MAX_ACHIEVEMENT_PHOTOS}`;
+  if (!grid) return;
+
+  if (total === 0) {
+    grid.innerHTML = `<div style="grid-column:1 / -1; color:var(--text-muted); font-size:0.8rem; padding:0.5rem 0;">No photos selected yet. You can upload up to ${MAX_ACHIEVEMENT_PHOTOS} event photos.</div>`;
+    return;
+  }
+
+  const existingHtml = achPhotoDraft.existing.map((src, i) => `
+    <div class="ach-draft-item">
+      <img src="${sanitizeText(src)}" alt="Saved photo ${i + 1}">
+      <button type="button" class="ach-draft-remove" onclick="removeAchDraftPhoto('existing', ${i})" title="Remove photo">✕</button>
+      <span class="ach-draft-badge">Saved</span>
+    </div>
+  `).join('');
+
+  const newHtml = achPhotoDraft.newItems.map((item, i) => `
+    <div class="ach-draft-item">
+      <img src="${sanitizeText(item.previewUrl)}" alt="New photo ${i + 1}">
+      <button type="button" class="ach-draft-remove" onclick="removeAchDraftPhoto('new', ${i})" title="Remove photo">✕</button>
+      <span class="ach-draft-badge new">New</span>
+    </div>
+  `).join('');
+
+  grid.innerHTML = existingHtml + newHtml;
 }
 
 /* --- CLIENT IMAGE COMPRESSION --- */
@@ -2000,6 +2303,8 @@ async function openEditModal(type, id) {
       </form>
     `;
   } else if (type === 'achievements') {
+    const existingPhotos = getAchievementPhotos(item);
+    achPhotoDraft = { mode: 'edit', existing: [...existingPhotos], newItems: [] };
     formHtml = `
       <h2 class="item-modal-title">Edit Achievement</h2>
       <form onsubmit="handleEditSubmit(event, 'achievements', '${item._id}')">
@@ -2008,28 +2313,9 @@ async function openEditModal(type, id) {
         <div class="form-group"><label>Date (YYYY-MM-DD)</label><input type="date" name="date" value="${sanitizeText(item.date || '')}" required></div>
         <div class="form-group"><label>Description</label><textarea name="description" required>${sanitizeText(item.description || '')}</textarea></div>
         <div class="form-group">
-          <label>Photo</label>
-          ${item.photo ? `
-            <div class="current-photo-box" style="background:var(--surface); padding:0.8rem; border-radius:var(--radius-sm); border:1px solid var(--border); margin-bottom:0.75rem;">
-              <div style="font-size:0.75rem; color:var(--text-muted); margin-bottom:0.4rem; text-transform:uppercase;">Current Photo:</div>
-              <div style="display:flex; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap;">
-                <div style="display:flex; align-items:center; gap:0.8rem; flex-wrap:wrap;">
-                  <img src="${sanitizeText(item.photo)}" style="width:64px; height:64px; object-fit:cover; border-radius:8px; border:1px solid var(--border);" alt="Current Photo" onerror="this.onerror=null; const b = this.closest('.current-photo-box'); if (b) b.style.display='none';">
-                  <button type="button" class="btn-icon btn-edit" onclick="triggerPhotoAdjust('${sanitizeText(item.photo)}', 'achievements', 'achPhotoPreview')">
-                    ✂️ Adjust Photo
-                  </button>
-                </div>
-                <label style="display:flex; align-items:center; gap:0.4rem; font-size:0.85rem; color:#e57373; cursor:pointer;">
-                  <input type="checkbox" name="remove_photo" value="true" onchange="handleRemovePhotoToggle(this, 'achPhotoFile')"> Remove current photo
-                </label>
-              </div>
-            </div>
-            <label style="font-size:0.75rem; color:var(--text-muted); margin-bottom:0.3rem; display:block;">Change / Upload New Photo:</label>
-          ` : `
-            <label style="font-size:0.75rem; color:var(--text-muted); margin-bottom:0.3rem; display:block;">Add Photo:</label>
-          `}
-          <input type="file" id="achPhotoFile" name="photo" accept="image/jpeg,image/png,image/webp,image/gif" onchange="previewSelectedPhoto(this, 'achPhotoPreview', 'achievements')">
-          <div id="achPhotoPreview"></div>
+          <label>Event Photos (Up to ${MAX_ACHIEVEMENT_PHOTOS}) <span id="achPhotoDraftCount" style="color:var(--gold); font-size:0.78rem;">${existingPhotos.length} / ${MAX_ACHIEVEMENT_PHOTOS}</span></label>
+          <input type="file" id="achMultiPhotoInput" accept="image/jpeg,image/png,image/webp,image/gif" multiple onchange="handleAchPhotosSelect(this)">
+          <div id="achPhotoDraftGrid" class="ach-draft-grid"></div>
         </div>
         <button type="submit" class="btn-primary btn-full">Save Changes</button>
       </form>
@@ -2074,7 +2360,76 @@ async function openEditModal(type, id) {
   }
   
   content.innerHTML = formHtml;
+  if (type === 'achievements') {
+    renderAchPhotosDraftPreview();
+  }
   itemModal.classList.add('open');
+}
+
+function handleAchPhotosSelect(input) {
+  if (!input || !input.files || input.files.length === 0) return;
+  const totalNow = achPhotoDraft.existing.length + achPhotoDraft.newItems.length;
+  const remaining = MAX_ACHIEVEMENT_PHOTOS - totalNow;
+  if (remaining <= 0) {
+    showToast(`Maximum ${MAX_ACHIEVEMENT_PHOTOS} photos allowed per achievement`, 'error');
+    input.value = '';
+    return;
+  }
+
+  const chosen = Array.from(input.files);
+  if (chosen.length > remaining) {
+    showToast(`Only ${remaining} more photo(s) can be added (max ${MAX_ACHIEVEMENT_PHOTOS})`, 'error');
+  }
+
+  chosen.slice(0, remaining).forEach(file => {
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      achPhotoDraft.newItems.push({ file, previewUrl: ev.target.result });
+      renderAchPhotosDraftPreview();
+    };
+    reader.readAsDataURL(file);
+  });
+  input.value = '';
+}
+
+function removeAchDraftPhoto(kind, index) {
+  if (kind === 'existing') {
+    achPhotoDraft.existing.splice(index, 1);
+  } else {
+    achPhotoDraft.newItems.splice(index, 1);
+  }
+  renderAchPhotosDraftPreview();
+}
+
+function renderAchPhotosDraftPreview() {
+  const grid = document.getElementById('achPhotoDraftGrid');
+  const countEl = document.getElementById('achPhotoDraftCount');
+  const total = achPhotoDraft.existing.length + achPhotoDraft.newItems.length;
+  if (countEl) countEl.innerText = `${total} / ${MAX_ACHIEVEMENT_PHOTOS}`;
+  if (!grid) return;
+
+  if (total === 0) {
+    grid.innerHTML = `<div style="grid-column:1 / -1; color:var(--text-muted); font-size:0.8rem; padding:0.5rem 0;">No photos selected yet. You can upload up to ${MAX_ACHIEVEMENT_PHOTOS} event photos.</div>`;
+    return;
+  }
+
+  const existingHtml = achPhotoDraft.existing.map((src, i) => `
+    <div class="ach-draft-item">
+      <img src="${sanitizeText(src)}" alt="Saved photo ${i + 1}">
+      <button type="button" class="ach-draft-remove" onclick="removeAchDraftPhoto('existing', ${i})" title="Remove photo">✕</button>
+      <span class="ach-draft-badge">Saved</span>
+    </div>
+  `).join('');
+
+  const newHtml = achPhotoDraft.newItems.map((item, i) => `
+    <div class="ach-draft-item">
+      <img src="${sanitizeText(item.previewUrl)}" alt="New photo ${i + 1}">
+      <button type="button" class="ach-draft-remove" onclick="removeAchDraftPhoto('new', ${i})" title="Remove photo">✕</button>
+      <span class="ach-draft-badge new">New</span>
+    </div>
+  `).join('');
+
+  grid.innerHTML = existingHtml + newHtml;
 }
 
 function previewSelectedPhoto(input, previewContainerId, type = 'members') {
@@ -2135,14 +2490,22 @@ async function handleEditSubmit(e, type, id) {
     btn.disabled = false;
     return;
   }
-  const fileInput = form.querySelector('input[type="file"][name="photo"]');
-  if (currentAdjustedPhotoBlob) {
-    formData.set('photo', currentAdjustedPhotoBlob, 'adjusted_photo.jpg');
-    formData.delete('remove_photo');
-  } else if (fileInput && fileInput.files && fileInput.files[0]) {
-    const compressedBlob = await compressImageFile(fileInput.files[0]);
-    formData.set('photo', compressedBlob, 'photo.jpg');
-    formData.delete('remove_photo');
+  if (type === 'achievements') {
+    formData.set('existing_photos', JSON.stringify(achPhotoDraft.existing));
+    for (let i = 0; i < achPhotoDraft.newItems.length; i++) {
+      const compressedBlob = await compressImageFile(achPhotoDraft.newItems[i].file);
+      formData.append('photos', compressedBlob, `achievement_${i + 1}.jpg`);
+    }
+  } else {
+    const fileInput = form.querySelector('input[type="file"][name="photo"]');
+    if (currentAdjustedPhotoBlob) {
+      formData.set('photo', currentAdjustedPhotoBlob, 'adjusted_photo.jpg');
+      formData.delete('remove_photo');
+    } else if (fileInput && fileInput.files && fileInput.files[0]) {
+      const compressedBlob = await compressImageFile(fileInput.files[0]);
+      formData.set('photo', compressedBlob, 'photo.jpg');
+      formData.delete('remove_photo');
+    }
   }
   
   try {
@@ -2201,12 +2564,19 @@ async function handleFormSubmit(e, type) {
     btn.disabled = false;
     return;
   }
-  const fileInput = form.querySelector('input[type="file"][name="photo"]');
-  if (currentAdjustedPhotoBlob) {
-    formData.set('photo', currentAdjustedPhotoBlob, 'adjusted_photo.jpg');
-  } else if (fileInput && fileInput.files && fileInput.files[0]) {
-    const compressedBlob = await compressImageFile(fileInput.files[0]);
-    formData.set('photo', compressedBlob, 'photo.jpg');
+  if (type === 'achievements') {
+    for (let i = 0; i < achPhotoDraft.newItems.length; i++) {
+      const compressedBlob = await compressImageFile(achPhotoDraft.newItems[i].file);
+      formData.append('photos', compressedBlob, `achievement_${i + 1}.jpg`);
+    }
+  } else {
+    const fileInput = form.querySelector('input[type="file"][name="photo"]');
+    if (currentAdjustedPhotoBlob) {
+      formData.set('photo', currentAdjustedPhotoBlob, 'adjusted_photo.jpg');
+    } else if (fileInput && fileInput.files && fileInput.files[0]) {
+      const compressedBlob = await compressImageFile(fileInput.files[0]);
+      formData.set('photo', compressedBlob, 'photo.jpg');
+    }
   }
   
   try {
@@ -2376,8 +2746,38 @@ window.openCreateGenModal = openCreateGenModal;
 window.handleCreateGenSubmit = handleCreateGenSubmit;
 window.deleteGeneration = deleteGeneration;
 window.toggleCustomGenInput = toggleCustomGenInput;
+window.setAchCardSlide = setAchCardSlide;
+window.stepAchCardSlide = stepAchCardSlide;
+window.handleAchCardTouchStart = handleAchCardTouchStart;
+window.handleAchCardTouchEnd = handleAchCardTouchEnd;
+window.downloadAchCardPhoto = downloadAchCardPhoto;
+window.openAchievementLightbox = openAchievementLightbox;
+window.setAchievementLightboxIndex = setAchievementLightboxIndex;
+window.stepAchievementLightbox = stepAchievementLightbox;
+window.closeAchievementLightbox = closeAchievementLightbox;
+window.downloadCurrentLightboxPhoto = downloadCurrentLightboxPhoto;
+window.downloadAllLightboxPhotos = downloadAllLightboxPhotos;
+window.handleLightboxTouchStart = handleLightboxTouchStart;
+window.handleLightboxTouchEnd = handleLightboxTouchEnd;
+window.handleAchPhotosSelect = handleAchPhotosSelect;
+window.removeAchDraftPhoto = removeAchDraftPhoto;
 
 document.addEventListener('keydown', (e) => {
+  const lightbox = document.getElementById('achievementLightboxModal');
+  if (lightbox && lightbox.classList.contains('open')) {
+    if (e.key === 'Escape') {
+      closeAchievementLightbox();
+      return;
+    }
+    if (e.key === 'ArrowLeft' && achLightboxState.photos.length > 1) {
+      stepAchievementLightbox(-1);
+      return;
+    }
+    if (e.key === 'ArrowRight' && achLightboxState.photos.length > 1) {
+      stepAchievementLightbox(1);
+      return;
+    }
+  }
   if (e.key === 'Escape' && document.activeElement && document.activeElement.id === 'memberSearchInput') {
     clearMemberSearch();
     document.activeElement.blur();
