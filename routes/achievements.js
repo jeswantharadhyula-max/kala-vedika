@@ -6,11 +6,21 @@ const { requireAdmin } = require('../middleware/auth');
 const { createUploader, processUpload, safeUnlinkUpload } = require('../middleware/fileHelper');
 
 const MAX_ACHIEVEMENT_PHOTOS = 6;
-const upload = createUploader('achievement');
+const upload = createUploader('achievement', { allowAudio: true });
 const uploadAchievementPhotos = upload.fields([
   { name: 'photos', maxCount: MAX_ACHIEVEMENT_PHOTOS },
-  { name: 'photo', maxCount: 1 }
+  { name: 'photo', maxCount: 1 },
+  { name: 'audio', maxCount: 1 }
 ]);
+
+function handleAchievementUpload(req, res, next) {
+  uploadAchievementPhotos(req, res, (err) => {
+    if (err) {
+      return res.status(400).json({ error: err.message || 'Invalid media upload' });
+    }
+    next();
+  });
+}
 
 function getAchievementPhotoList(ach) {
   if (!ach) return [];
@@ -50,7 +60,7 @@ router.get('/:id', async (req, res) => {
   } catch (e) { res.status(500).json({ error: 'Failed to fetch achievement' }); }
 });
 
-router.post('/', requireAdmin, uploadAchievementPhotos, async (req, res) => {
+router.post('/', requireAdmin, handleAchievementUpload, async (req, res) => {
   try {
     const { title, description, category, date } = req.body;
     if (!title || !description) {
@@ -78,6 +88,16 @@ router.post('/', requireAdmin, uploadAchievementPhotos, async (req, res) => {
       }
     }
 
+    let audio = null;
+    let audioName = req.body.audio_name ? String(req.body.audio_name).trim() : '';
+    const audioFile = req.files && req.files.audio && req.files.audio[0];
+    if (audioFile) {
+      audio = await processUpload(audioFile, 'achievement_audio');
+      if (!audioName && audioFile.originalname) {
+        audioName = audioFile.originalname.replace(/\.[^.]+$/, '');
+      }
+    }
+
     const finalPhotos = photos.slice(0, MAX_ACHIEVEMENT_PHOTOS);
     const achievement = new Achievement({
       title: String(title).trim(),
@@ -85,7 +105,9 @@ router.post('/', requireAdmin, uploadAchievementPhotos, async (req, res) => {
       category: category ? String(category).trim() : '',
       date: date ? String(date).trim() : '',
       photos: finalPhotos,
-      photo: finalPhotos[0] || null
+      photo: finalPhotos[0] || null,
+      audio,
+      audio_name: audio ? audioName : ''
     });
     await achievement.save();
     res.status(201).json(achievement);
@@ -94,7 +116,7 @@ router.post('/', requireAdmin, uploadAchievementPhotos, async (req, res) => {
   }
 });
 
-router.put('/:id', requireAdmin, uploadAchievementPhotos, async (req, res) => {
+router.put('/:id', requireAdmin, handleAchievementUpload, async (req, res) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({ error: 'Invalid achievement ID' });
@@ -144,6 +166,20 @@ router.put('/:id', requireAdmin, uploadAchievementPhotos, async (req, res) => {
     achievement.photos = finalPhotos;
     achievement.photo = finalPhotos[0] || null;
 
+    const audioFile = req.files && req.files.audio && req.files.audio[0];
+    if (audioFile) {
+      if (achievement.audio) safeUnlinkUpload(achievement.audio);
+      achievement.audio = await processUpload(audioFile, 'achievement_audio');
+      const customName = req.body.audio_name ? String(req.body.audio_name).trim() : '';
+      achievement.audio_name = customName || (audioFile.originalname ? audioFile.originalname.replace(/\.[^.]+$/, '') : 'Achievement Music');
+    } else if (req.body.remove_audio === 'true' || req.body.remove_audio === true) {
+      if (achievement.audio) safeUnlinkUpload(achievement.audio);
+      achievement.audio = null;
+      achievement.audio_name = '';
+    } else if (req.body.audio_name !== undefined && achievement.audio) {
+      achievement.audio_name = String(req.body.audio_name).trim();
+    }
+
     const { title, description, category, date } = req.body;
     if (title) achievement.title = String(title).trim();
     if (description) achievement.description = String(description).trim();
@@ -163,6 +199,7 @@ router.delete('/all', requireAdmin, async (req, res) => {
       for (const p of getAchievementPhotoList(a)) {
         safeUnlinkUpload(p);
       }
+      if (a.audio) safeUnlinkUpload(a.audio);
     }
     await Achievement.deleteMany({});
     res.json({ success: true });
@@ -179,6 +216,7 @@ router.delete('/:id', requireAdmin, async (req, res) => {
     for (const p of getAchievementPhotoList(achievement)) {
       safeUnlinkUpload(p);
     }
+    if (achievement.audio) safeUnlinkUpload(achievement.audio);
     await Achievement.findByIdAndDelete(req.params.id);
     res.json({ success: true });
   } catch (e) { res.status(500).json({ error: 'Failed to delete achievement' }); }

@@ -5,6 +5,8 @@ const achievementSchema = new mongoose.Schema({
   category: { type: String, default: 'General' },
   date: { type: String, default: '' },
   photo: { type: String, default: null },
-  photos: { type: [String], default: [] }
+  photos: { type: [String], default: [] },
+  audio: { type: String, default: null },
+  audio_name: { type: String, default: '' }
 }, { timestamps: true });
 module.exports = mongoose.model('Achievement', achievementSchema);

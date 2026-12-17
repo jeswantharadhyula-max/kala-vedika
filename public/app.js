@@ -714,6 +714,8 @@ function openAchievementLightbox(achId, startIndex = null) {
     title: ach.title || 'Achievement',
     category: ach.category || '',
     photos,
+    audio: ach.audio || null,
+    audioName: ach.audio_name || ach.title || 'Event Music',
     index: ((idx % photos.length) + photos.length) % photos.length,
     touchStartX: 0
   };
@@ -723,7 +725,7 @@ function openAchievementLightbox(achId, startIndex = null) {
 }
 
 function renderAchievementLightbox() {
-  const { title, category, photos, index } = achLightboxState;
+  const { title, category, photos, index, audio, audioName } = achLightboxState;
   const img = document.getElementById('lightboxImg');
   const titleEl = document.getElementById('lightboxTitle');
   const catEl = document.getElementById('lightboxCategory');
@@ -732,11 +734,28 @@ function renderAchievementLightbox() {
   const nextBtn = document.getElementById('lightboxNextBtn');
   const dlAllBtn = document.getElementById('lightboxDownloadAllBtn');
   const thumbsEl = document.getElementById('lightboxThumbs');
+  const audioBar = document.getElementById('lightboxAudioBar');
+  const audioLabel = document.getElementById('lightboxAudioLabel');
+  const audioPlayer = document.getElementById('lightboxAudioPlayer');
 
   if (img) img.src = photos[index] || '';
   if (titleEl) titleEl.innerText = title;
   if (catEl) catEl.innerText = category;
   if (counterEl) counterEl.innerText = `Photo ${index + 1} of ${photos.length}`;
+
+  if (audioBar && audioPlayer) {
+    if (audio) {
+      audioBar.style.display = 'flex';
+      if (audioLabel) audioLabel.innerText = `🎵 ${audioName || title}`;
+      if (audioPlayer.getAttribute('src') !== audio) {
+        audioPlayer.src = audio;
+      }
+    } else {
+      audioPlayer.pause();
+      audioPlayer.removeAttribute('src');
+      audioBar.style.display = 'none';
+    }
+  }
 
   const showNav = photos.length > 1;
   if (prevBtn) prevBtn.style.display = showNav ? 'flex' : 'none';
@@ -776,7 +795,60 @@ function closeAchievementLightbox(event) {
   const modal = document.getElementById('achievementLightboxModal');
   if (!modal) return;
   if (event && event.target !== modal) return;
+  const audioPlayer = document.getElementById('lightboxAudioPlayer');
+  if (audioPlayer) audioPlayer.pause();
   modal.classList.remove('open');
+}
+
+function handleAchAudioPlay(activeEl) {
+  document.querySelectorAll('.ach-audio-el').forEach(el => {
+    if (el !== activeEl && !el.paused) el.pause();
+  });
+  const bgMusic = document.getElementById('bgMusic');
+  const musicBtn = document.getElementById('musicBtn');
+  if (bgMusic && !bgMusic.paused) {
+    bgMusic.pause();
+    isMusicPlaying = false;
+    if (musicBtn) musicBtn.innerText = '🎵';
+  }
+}
+
+function previewSelectedAudio(input, previewId) {
+  const preview = document.getElementById(previewId);
+  if (!preview) return;
+  if (!input || !input.files || !input.files[0]) {
+    preview.innerHTML = '';
+    return;
+  }
+  const file = input.files[0];
+  if (file.size > 10 * 1024 * 1024) {
+    showToast('Audio file must be 10 MB or smaller', 'error');
+    input.value = '';
+    preview.innerHTML = '';
+    return;
+  }
+  const form = input.form;
+  const nameInput = form ? form.querySelector('input[name="audio_name"]') : null;
+  if (nameInput && !nameInput.value.trim() && file.name) {
+    nameInput.value = file.name.replace(/\.[^.]+$/, '');
+  }
+  const url = URL.createObjectURL(file);
+  preview.innerHTML = `
+    <div style="margin-top:0.5rem; background:var(--surface); padding:0.6rem; border-radius:8px; border:1px solid var(--border);">
+      <div style="font-size:0.75rem; color:var(--gold); margin-bottom:0.35rem;">🎵 Selected: ${sanitizeText(file.name)}</div>
+      <audio controls src="${url}" style="width:100%; height:34px;"></audio>
+    </div>
+  `;
+}
+
+function handleRemoveAudioToggle(checkbox, fileInputId) {
+  const fileInput = document.getElementById(fileInputId);
+  if (fileInput) {
+    fileInput.disabled = checkbox.checked;
+    if (checkbox.checked) fileInput.value = '';
+  }
+  const preview = document.getElementById('achAudioPreview');
+  if (preview && checkbox.checked) preview.innerHTML = '';
 }
 
 function downloadCurrentLightboxPhoto() {
@@ -860,6 +932,13 @@ function filterAchievements(category) {
       </div>
     ` : `<div class="achievement-icon">🏆</div>`;
 
+    const audioHtml = a.audio ? `
+      <div class="ach-audio-box" onclick="event.stopPropagation()">
+        <div class="ach-audio-title">🎵 ${sanitizeText(a.audio_name || a.title || 'Event Music')}</div>
+        <audio class="ach-audio-el" controls preload="metadata" src="${sanitizeText(a.audio)}" onplay="handleAchAudioPlay(this)"></audio>
+      </div>
+    ` : '';
+
     return `
       <div class="achievement-card reveal" data-ach-id="${a._id}" style="position:relative;">
         ${state.isAdmin ? `
@@ -872,6 +951,7 @@ function filterAchievements(category) {
         <div class="achievement-category">${sanitizeText(a.category)}</div>
         <h3 class="achievement-title">${sanitizeText(a.title)}</h3>
         <p class="achievement-desc">${sanitizeText(a.description)}</p>
+        ${audioHtml}
         ${a.date ? `<div class="achievement-date">${sanitizeText(formatDate(a.date))}</div>` : ''}
       </div>
     `;
@@ -1253,7 +1333,7 @@ function renderDashboardContent() {
             <tr>
               <td><strong>${sanitizeText(a.title)}</strong></td>
               <td>${sanitizeText(a.category)}</td>
-              <td>📷 ${getAchievementPhotos(a).length} / ${MAX_ACHIEVEMENT_PHOTOS}</td>
+              <td>📷 ${getAchievementPhotos(a).length} / ${MAX_ACHIEVEMENT_PHOTOS}${a.audio ? ' • 🎵' : ''}</td>
               <td>${sanitizeText(a.date)}</td>
               <td class="actions">
                 <button class="btn-icon btn-edit" onclick="openEditModal('achievements', '${a._id}')" title="Edit">✏️ Edit</button>
@@ -1660,6 +1740,12 @@ function openCreateModal(type, prefillDate = '') {
           <label>Event Photos (Up to ${MAX_ACHIEVEMENT_PHOTOS}) <span id="achPhotoDraftCount" style="color:var(--gold); font-size:0.78rem;">0 / ${MAX_ACHIEVEMENT_PHOTOS}</span></label>
           <input type="file" id="achMultiPhotoInput" accept="image/jpeg,image/png,image/webp,image/gif" multiple onchange="handleAchPhotosSelect(this)">
           <div id="achPhotoDraftGrid" class="ach-draft-grid"></div>
+        </div>
+        <div class="form-group">
+          <label>Event Music / Song (Optional, max 10 MB)</label>
+          <input type="text" name="audio_name" placeholder="Song / Music title (optional)" style="margin-bottom:0.5rem;">
+          <input type="file" id="createAchAudioFile" name="audio" accept="audio/mpeg,audio/mp3,audio/wav,audio/ogg,audio/mp4,audio/aac,.mp3,.wav,.ogg,.m4a,.aac" onchange="previewSelectedAudio(this, 'createAchAudioPreview')">
+          <div id="createAchAudioPreview"></div>
         </div>
         <button type="submit" class="btn-primary btn-full">Save Achievement</button>
       </form>
@@ -2317,6 +2403,21 @@ async function openEditModal(type, id) {
           <input type="file" id="achMultiPhotoInput" accept="image/jpeg,image/png,image/webp,image/gif" multiple onchange="handleAchPhotosSelect(this)">
           <div id="achPhotoDraftGrid" class="ach-draft-grid"></div>
         </div>
+        <div class="form-group">
+          <label>Event Music / Song (Optional, max 10 MB)</label>
+          <input type="text" name="audio_name" value="${sanitizeText(item.audio_name || '')}" placeholder="Song / Music title (optional)" style="margin-bottom:0.5rem;">
+          ${item.audio ? `
+            <div style="background:var(--surface); padding:0.75rem; border-radius:var(--radius-sm); border:1px solid var(--border); margin-bottom:0.65rem;">
+              <div style="font-size:0.75rem; color:var(--text-muted); margin-bottom:0.35rem; text-transform:uppercase;">Current Music / Song:</div>
+              <audio controls src="${sanitizeText(item.audio)}" style="width:100%; height:36px; margin-bottom:0.45rem;"></audio>
+              <label style="display:flex; align-items:center; gap:0.4rem; font-size:0.85rem; color:#e57373; cursor:pointer;">
+                <input type="checkbox" name="remove_audio" value="true" onchange="handleRemoveAudioToggle(this, 'achAudioFile')"> Remove current music/song
+              </label>
+            </div>
+          ` : ''}
+          <input type="file" id="achAudioFile" name="audio" accept="audio/mpeg,audio/mp3,audio/wav,audio/ogg,audio/mp4,audio/aac,.mp3,.wav,.ogg,.m4a,.aac" onchange="previewSelectedAudio(this, 'achAudioPreview')">
+          <div id="achAudioPreview"></div>
+        </div>
         <button type="submit" class="btn-primary btn-full">Save Changes</button>
       </form>
     `;
@@ -2761,6 +2862,9 @@ window.handleLightboxTouchStart = handleLightboxTouchStart;
 window.handleLightboxTouchEnd = handleLightboxTouchEnd;
 window.handleAchPhotosSelect = handleAchPhotosSelect;
 window.removeAchDraftPhoto = removeAchDraftPhoto;
+window.handleAchAudioPlay = handleAchAudioPlay;
+window.previewSelectedAudio = previewSelectedAudio;
+window.handleRemoveAudioToggle = handleRemoveAudioToggle;
 
 document.addEventListener('keydown', (e) => {
   const lightbox = document.getElementById('achievementLightboxModal');

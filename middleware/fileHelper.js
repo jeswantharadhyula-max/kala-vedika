@@ -11,26 +11,29 @@ try {
 
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const ALLOWED_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.gif'];
+const ALLOWED_AUDIO_TYPES = ['audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/x-wav', 'audio/ogg', 'audio/mp4', 'audio/x-m4a', 'audio/aac', 'audio/webm'];
+const ALLOWED_AUDIO_EXTENSIONS = ['.mp3', '.wav', '.ogg', '.m4a', '.aac', '.webm'];
 
-function createUploader(prefix = 'photo') {
+function createUploader(prefix = 'photo', options = {}) {
+  const allowAudio = Boolean(options && options.allowAudio);
   // Use memoryStorage so file bytes are accessible directly in req.file.buffer
   // This allows persistent storage in MongoDB Atlas and eliminates ephemeral container loss on Render
   const storage = multer.memoryStorage();
 
   const fileFilter = (req, file, cb) => {
     const ext = path.extname(file.originalname || '').toLowerCase();
-    const isMimeValid = ALLOWED_IMAGE_TYPES.includes(file.mimetype);
-    const isExtValid = ALLOWED_EXTENSIONS.includes(ext) || ext === '';
-    if (isMimeValid && isExtValid) {
+    const isImage = ALLOWED_IMAGE_TYPES.includes(file.mimetype) && (ALLOWED_EXTENSIONS.includes(ext) || ext === '');
+    const isAudio = allowAudio && file.fieldname === 'audio' && (ALLOWED_AUDIO_TYPES.includes(file.mimetype) || ALLOWED_AUDIO_EXTENSIONS.includes(ext));
+    if (isImage || isAudio) {
       cb(null, true);
     } else {
-      cb(new Error('Only safe image files (JPEG, PNG, WebP, GIF) are allowed'), false);
+      cb(new Error(allowAudio ? 'Only safe image or audio files (MP3, WAV, OGG, M4A, AAC) are allowed' : 'Only safe image files (JPEG, PNG, WebP, GIF) are allowed'), false);
     }
   };
 
   return multer({
     storage,
-    limits: { fileSize: 10 * 1024 * 1024 }, // 10 MB max
+    limits: { fileSize: 10 * 1024 * 1024 }, // 10 MB max per file
     fileFilter
   });
 }
@@ -52,9 +55,10 @@ async function processUpload(file, prefix = 'photo') {
         api_key: process.env.CLOUDINARY_API_KEY,
         api_secret: process.env.CLOUDINARY_API_SECRET
       });
+      const resourceType = (file.mimetype && file.mimetype.startsWith('audio/')) ? 'video' : 'image';
       const uploadResult = await new Promise((resolve, reject) => {
         const stream = cloudinary.uploader.upload_stream(
-          { folder: 'kalavedika/' + prefix, resource_type: 'image' },
+          { folder: 'kalavedika/' + prefix, resource_type: resourceType },
           (err, result) => {
             if (err) return reject(err);
             resolve(result);
@@ -71,7 +75,9 @@ async function processUpload(file, prefix = 'photo') {
   // 2. Also save local backup on disk if public/uploads is available (for local dev cache)
   try {
     const ext = path.extname(file.originalname || '').toLowerCase();
-    const safeExt = ALLOWED_EXTENSIONS.includes(ext) ? ext : '.jpg';
+    const safeExt = [...ALLOWED_EXTENSIONS, ...ALLOWED_AUDIO_EXTENSIONS].includes(ext)
+      ? ext
+      : ((file.mimetype && file.mimetype.startsWith('audio/')) ? '.mp3' : '.jpg');
     const localName = `${prefix}_${Date.now()}_${Math.random().toString(36).substring(2, 8)}${safeExt}`;
     const localPath = path.join(UPLOADS_DIR, localName);
     fs.writeFileSync(localPath, file.buffer);

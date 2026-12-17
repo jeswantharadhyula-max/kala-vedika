@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=Inter:wght@300;400;500;600&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=2026.10" />
+  <link rel="stylesheet" href="style.css?v=2026.11" />
 </head>
 <body>
   <audio id="bgMusic" loop>
@@ -506,12 +506,16 @@
         <button type="button" class="lightbox-nav-btn lightbox-next" id="lightboxNextBtn" onclick="stepAchievementLightbox(1)" aria-label="Next Photo">›</button>
       </div>
       <div class="lightbox-thumbs" id="lightboxThumbs"></div>
+      <div class="lightbox-audio-bar" id="lightboxAudioBar" style="display:none;">
+        <span class="lightbox-audio-label" id="lightboxAudioLabel">🎵 Event Music</span>
+        <audio id="lightboxAudioPlayer" class="ach-audio-el" controls preload="metadata" onplay="handleAchAudioPlay(this)"></audio>
+      </div>
     </div>
   </div>
 
   <!-- TOAST -->
   <div class="toast" id="toast"></div>
 
-  <script src="app.js?v=2026.19"></script>
+  <script src="app.js?v=2026.20"></script>
 </body>
 </html>
