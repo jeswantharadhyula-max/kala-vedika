@@ -35,6 +35,7 @@ let achCardTouchStartX = 0;
 let achLightboxState = { id: null, title: '', category: '', photos: [], index: 0, touchStartX: 0 };
 let achPhotoDraft = { mode: 'create', existing: [], existingMeta: [], newItems: [], quality: 0.80, maxWidth: 1200 };
 let achDraftEditTarget = null;
+let quickAdjustTarget = null;
 
 // Elements
 const navbar = document.getElementById('navbar');
@@ -570,6 +571,7 @@ function renderMembers() {
     <div class="member-card reveal" style="position:relative;" onclick="showMemberDetails('${m._id}')">
       ${state.isAdmin ? `
         <div class="card-admin-actions">
+          ${m.photo ? `<button class="card-admin-btn card-admin-adjust" onclick="event.stopPropagation(); openQuickPhotoAdjust('members', '${m._id}')" title="Adjust Photo">✂️</button>` : ''}
           <button class="card-admin-btn card-admin-edit" onclick="event.stopPropagation(); openEditModal('members', '${m._id}')" title="Edit Member">✏️</button>
           <button class="card-admin-btn card-admin-del" onclick="event.stopPropagation(); deleteItem('members', '${m._id}')" title="Delete Member">🗑️</button>
         </div>
@@ -602,7 +604,12 @@ function showMemberDetails(id) {
       <div style="display:inline-block; border:1px solid rgba(212,168,67,0.3); padding:0.3rem 1rem; border-radius:50px; font-size:0.8rem; margin-bottom:1.5rem;">Year ${sanitizeText(String(member.year || '?'))} • ${sanitizeText(member.department)} • Sec ${sanitizeText(member.section)} • ${sanitizeText(member.roll_no || 'N/A')} • ${sanitizeText(member.gen || 'Gen X')}${member.gender ? ` • ${sanitizeText(member.gender)}` : ''}</div>
       ${member.bio ? `<p style="color:var(--text-muted); font-size:0.95rem; line-height:1.6; text-align:left; background:var(--surface); padding:1.5rem; border-radius:var(--radius-sm); border:1px solid var(--border);">${sanitizeText(member.bio)}</p>` : ''}
       ${state.isAdmin ? `
-        <div style="margin-top:1.5rem; display:flex; gap:0.8rem;">
+        <div style="margin-top:1.5rem; display:flex; gap:0.8rem; flex-wrap:wrap;">
+          ${member.photo ? `
+            <button class="btn-secondary" style="flex:1; display:flex; align-items:center; justify-content:center; gap:0.5rem; padding:0.75rem 1rem; font-size:0.9rem;" onclick="openQuickPhotoAdjust('members', '${member._id}')">
+              ✂️ Adjust Photo
+            </button>
+          ` : ''}
           <button class="btn-primary" style="flex:1; display:flex; align-items:center; justify-content:center; gap:0.5rem; padding:0.75rem 1rem; font-size:0.9rem;" onclick="openEditModal('members', '${member._id}')">
             ✏️ Edit Member
           </button>
@@ -944,6 +951,7 @@ function filterAchievements(category) {
       <div class="achievement-card reveal" data-ach-id="${a._id}" style="position:relative;">
         ${state.isAdmin ? `
           <div class="card-admin-actions">
+            ${photos.length > 0 ? `<button class="card-admin-btn card-admin-adjust" onclick="event.stopPropagation(); openQuickPhotoAdjust('achievements', '${a._id}')" title="Adjust Photo">✂️</button>` : ''}
             <button class="card-admin-btn card-admin-edit" onclick="event.stopPropagation(); openEditModal('achievements', '${a._id}')" title="Edit Achievement">✏️</button>
             <button class="card-admin-btn card-admin-del" onclick="event.stopPropagation(); deleteItem('achievements', '${a._id}')" title="Delete Achievement">🗑️</button>
           </div>
@@ -1296,6 +1304,7 @@ function renderDashboardContent() {
               <td>${sanitizeText(m.department)} (${sanitizeText(m.section)})</td>
               <td>${sanitizeText(m.role)}</td>
               <td class="actions">
+                ${m.photo ? `<button class="btn-icon btn-edit" onclick="openQuickPhotoAdjust('members', '${m._id}')" title="Adjust Photo">✂️ Photo</button>` : ''}
                 <button class="btn-icon btn-edit" onclick="openEditModal('members', '${m._id}')" title="Edit">✏️ Edit</button>
                 <button class="btn-icon btn-del" onclick="deleteItem('members', '${m._id}')" title="Delete">🗑️ Delete</button>
               </td>
@@ -1337,6 +1346,7 @@ function renderDashboardContent() {
               <td>📷 ${getAchievementPhotos(a).length} / ${MAX_ACHIEVEMENT_PHOTOS}${a.audio ? ' • 🎵' : ''}</td>
               <td>${sanitizeText(a.date)}</td>
               <td class="actions">
+                ${getAchievementPhotos(a).length > 0 ? `<button class="btn-icon btn-edit" onclick="openQuickPhotoAdjust('achievements', '${a._id}')" title="Adjust Photo">✂️ Photo</button>` : ''}
                 <button class="btn-icon btn-edit" onclick="openEditModal('achievements', '${a._id}')" title="Edit">✏️ Edit</button>
                 <button class="btn-icon btn-del" onclick="deleteItem('achievements', '${a._id}')" title="Delete">🗑️ Delete</button>
               </td>
@@ -1851,9 +1861,76 @@ function closePhotoAdjustModal(e) {
   const modal = document.getElementById('photoAdjustModal');
   if (e && e.target !== modal && !e.target.classList.contains('modal-close')) return;
   achDraftEditTarget = null;
+  quickAdjustTarget = null;
+  const switcher = document.getElementById('quickAdjustAchSwitcher');
+  if (switcher) {
+    switcher.style.display = 'none';
+    switcher.innerHTML = '';
+  }
   if (modal) {
     modal.classList.remove('open');
     modal.style.display = 'none';
+  }
+}
+
+function renderQuickAdjustSwitcher() {
+  const switcher = document.getElementById('quickAdjustAchSwitcher');
+  if (!switcher) return;
+  if (!quickAdjustTarget || quickAdjustTarget.type !== 'achievements' || quickAdjustTarget.photos.length <= 1) {
+    switcher.style.display = 'none';
+    switcher.innerHTML = '';
+    return;
+  }
+  switcher.style.display = 'flex';
+  switcher.innerHTML = quickAdjustTarget.photos.map((_, idx) => `
+    <button type="button" class="ratio-btn ${idx === quickAdjustTarget.photoIndex ? 'active' : ''}" onclick="switchQuickAdjustAchPhoto(${idx})">
+      Photo ${idx + 1}
+    </button>
+  `).join('');
+}
+
+function switchQuickAdjustAchPhoto(idx) {
+  if (!quickAdjustTarget || quickAdjustTarget.type !== 'achievements') return;
+  if (idx < 0 || idx >= quickAdjustTarget.photos.length) return;
+  quickAdjustTarget.photoIndex = idx;
+  renderQuickAdjustSwitcher();
+  triggerPhotoAdjust(quickAdjustTarget.photos[idx], 'achievements', '', null, true);
+}
+
+async function openQuickPhotoAdjust(type, id, photoIndex = null) {
+  if (!state.isAdmin) return;
+  let item = (state[type] || []).find(x => String(x._id) === String(id));
+  try {
+    const res = await fetch(`${API}/${type}/${id}?_t=${Date.now()}`, {
+      headers: getAuthHeaders(),
+      credentials: 'include'
+    });
+    if (res.ok) item = await res.json();
+  } catch (_) {}
+
+  if (!item) {
+    showToast('Item not found', 'error');
+    return;
+  }
+
+  if (type === 'members') {
+    if (!item.photo) {
+      showToast('This member has no photo yet. Click Edit to add one.', 'error');
+      return;
+    }
+    quickAdjustTarget = { type: 'members', id, item, photoIndex: 0, photos: [item.photo] };
+    renderQuickAdjustSwitcher();
+    triggerPhotoAdjust(item.photo, 'members', '', null, true);
+  } else if (type === 'achievements') {
+    const photos = getAchievementPhotos(item);
+    if (photos.length === 0) {
+      showToast('This achievement has no photos yet. Click Edit to add photos.', 'error');
+      return;
+    }
+    const idx = photoIndex !== null ? photoIndex : ((achCardSlideIndex[id] || 0) % photos.length);
+    quickAdjustTarget = { type: 'achievements', id, item, photoIndex: idx, photos: [...photos] };
+    renderQuickAdjustSwitcher();
+    triggerPhotoAdjust(photos[idx], 'achievements', '', null, true);
   }
 }
 
@@ -1864,12 +1941,20 @@ function onAdjustCompressInput(val) {
   if (label) label.innerText = `${pct}% Quality`;
 }
 
-function triggerPhotoAdjust(src, type = 'members', targetPreviewId = '', achTarget = null) {
+function triggerPhotoAdjust(src, type = 'members', targetPreviewId = '', achTarget = null, preserveQuickTarget = false) {
   if (!src) {
     showToast('Please select a photo first to adjust', 'error');
     return;
   }
   
+  if (!preserveQuickTarget) {
+    quickAdjustTarget = null;
+    const switcher = document.getElementById('quickAdjustAchSwitcher');
+    if (switcher) {
+      switcher.style.display = 'none';
+      switcher.innerHTML = '';
+    }
+  }
   achDraftEditTarget = achTarget;
   photoAdjustState.type = type;
   photoAdjustState.targetPreviewId = targetPreviewId;
@@ -2181,6 +2266,57 @@ function applyPhotoAdjustment() {
 
     const dataUrl = exportCanvas.toDataURL('image/jpeg', exportQuality);
     const sizeKB = Math.max(1, Math.round(blob.size / 1024));
+
+    if (quickAdjustTarget) {
+      const target = quickAdjustTarget;
+      const applyBtn = document.querySelector('#photoAdjustModal .adjust-modal-footer .btn-success');
+      const prevBtnText = applyBtn ? applyBtn.innerText : '✓ Apply Adjustment';
+      if (applyBtn) {
+        applyBtn.innerText = 'Saving...';
+        applyBtn.disabled = true;
+      }
+
+      (async () => {
+        try {
+          const fd = new FormData();
+          if (target.type === 'members') {
+            fd.set('photo', blob, 'member_adjusted.jpg');
+          } else if (target.type === 'achievements') {
+            const nextPhotos = [...target.photos];
+            nextPhotos[target.photoIndex] = dataUrl;
+            fd.set('existing_photos', JSON.stringify(nextPhotos));
+          }
+          const res = await fetch(`${API}/${target.type}/${target.id}`, {
+            method: 'PUT',
+            headers: getAuthHeaders(),
+            body: fd,
+            credentials: 'include'
+          });
+          if (res.ok) {
+            if (target.type === 'members') {
+              await fetchMembers();
+              if (itemModal.classList.contains('open')) showMemberDetails(target.id);
+            } else if (target.type === 'achievements') {
+              await fetchAchievements();
+            }
+            if (dashboardModal.classList.contains('open')) renderDashboardContent();
+            closePhotoAdjustModal();
+            showToast(`Photo adjusted & saved (${sizeKB} KB)!`, 'success');
+          } else {
+            const errData = await res.json().catch(() => ({}));
+            showToast(errData.error || 'Failed to save adjusted photo', 'error');
+          }
+        } catch (_) {
+          showToast('Network error while saving photo', 'error');
+        } finally {
+          if (applyBtn) {
+            applyBtn.innerText = prevBtnText;
+            applyBtn.disabled = false;
+          }
+        }
+      })();
+      return;
+    }
 
     if (achDraftEditTarget) {
       const { kind, index } = achDraftEditTarget;
@@ -2986,6 +3122,8 @@ window.onAdjustCompressInput = onAdjustCompressInput;
 window.onAchCompressPresetChange = onAchCompressPresetChange;
 window.compressAllAchDraftPhotos = compressAllAchDraftPhotos;
 window.editAchDraftPhoto = editAchDraftPhoto;
+window.openQuickPhotoAdjust = openQuickPhotoAdjust;
+window.switchQuickAdjustAchPhoto = switchQuickAdjustAchPhoto;
 
 document.addEventListener('keydown', (e) => {
   const lightbox = document.getElementById('achievementLightboxModal');
